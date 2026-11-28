@@ -289,9 +289,11 @@ private fun serverStatus(p: Int?, real: Boolean, lang: String): Pair<String, Col
 
 private fun calculateDaysLeft(endDateStr: String): Int {
     return try {
+        // Sunucudan gelen "Z" harfini ve varsa noktadan sonrasını temizle
+        val cleanStr = endDateStr.replace("Z", "").substringBefore(".")
         val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
         sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
-        val endDate = sdf.parse(endDateStr.substringBefore("."))
+        val endDate = sdf.parse(cleanStr)
         if (endDate != null) {
             val diff = endDate.time - System.currentTimeMillis()
             (diff / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(0)
