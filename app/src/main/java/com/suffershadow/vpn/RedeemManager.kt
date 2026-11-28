@@ -20,7 +20,8 @@ object RedeemManager {
     private const val SUPABASE_URL = "http://46.8.225.27:8080"
     private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
     
-    private const val PREF_NAME = "suffer_vip"
+    // MainActivity ile aynı olması için "suffer" yapıldı
+    private const val PREF_NAME = "suffer"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_VIP_END = "vip_end_date"
     private const val KEY_IS_VIP = "is_vip"
@@ -48,7 +49,6 @@ object RedeemManager {
                 val isVip = resJson.getBoolean("is_vip")
                 val endDate = resJson.optString("end_date", null)
                 
-                // Başarılıysa yerel önbelleğe kaydet
                 prefs.edit()
                     .putBoolean(KEY_IS_VIP, isVip)
                     .putString(KEY_VIP_END, endDate)
@@ -58,16 +58,12 @@ object RedeemManager {
                 return@withContext Pair(isVip, endDate)
             }
         } catch (e: Exception) {
-            // İnternet yoksa yerel önbelleği kontrol et
             val cachedIsVip = prefs.getBoolean(KEY_IS_VIP, false)
             val cachedEnd = prefs.getString(KEY_VIP_END, null)
             val lastCheck = prefs.getLong(KEY_LAST_CHECK, 0L)
             val now = System.currentTimeMillis()
 
-            // SAAT HİLESİ KORUMASI
-            if (now < lastCheck) {
-                return@withContext Pair(false, null) 
-            }
+            if (now < lastCheck) return@withContext Pair(false, null) 
 
             if (cachedIsVip && cachedEnd != null) {
                 val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
@@ -83,16 +79,15 @@ object RedeemManager {
         }
         return@withContext Pair(false, null)
     }
-        suspend fun redeemCode(context: Context, code: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+
+    suspend fun redeemCode(context: Context, code: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val deviceId = getDeviceId(context)
         val cleanCode = code.trim().toUpperCase()
         
         try {
-            // 1. Girilen kodu SHA-256 ile şifrele
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(cleanCode.toByteArray())
             val codeHash = digest.fold("") { str, it -> str + "%02x".format(it) }
 
-            // 2. Şifrelenmiş kodu veritabanında ara
             val url = URL("$SUPABASE_URL/rest/v1/redeem_codes?code_hash=eq.$codeHash&select=*")
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
@@ -101,27 +96,16 @@ object RedeemManager {
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
 
             val responseCode = conn.responseCode
-            if (responseCode !in 200..299) {
-                val errorStream = conn.errorStream
-                val errorText = errorStream?.bufferedReader()?.use { it.readText() } ?: "Bilinmeyen Hata"
-                return@withContext Pair(false, "Hata $responseCode: $errorText")
-            }
+            if (responseCode !in 200..299) return@withContext Pair(false, "Sunucu Hatası: $responseCode")
 
             val response = conn.inputStream.bufferedReader().use { it.readText() }
             val jsonArray = JSONArray(response)
             
-            if (jsonArray.length() == 0) {
-                return@withContext Pair(false, "Geçersiz kod.")
-            }
+            if (jsonArray.length() == 0) return@withContext Pair(false, "Geçersiz kod.")
             
             val codeData = jsonArray.getJSONObject(0)
-            val isUsed = codeData.optBoolean("is_used", false)
+            if (codeData.optBoolean("is_used", false)) return@withContext Pair(false, "Bu kod daha önce kullanılmış.")
             
-            if (isUsed) {
-                return@withContext Pair(false, "Bu kod daha önce kullanılmış.")
-            }
-            
-            // 3. Kodu "kullanıldı" olarak işaretle
             val id = codeData.getString("id")
             val updateUrl = URL("$SUPABASE_URL/rest/v1/redeem_codes?id=eq.$id")
             val updateConn = updateUrl.openConnection() as HttpURLConnection
@@ -132,14 +116,12 @@ object RedeemManager {
             updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
             updateConn.setRequestProperty("Content-Type", "application/json")
             
-            val updateJson = JSONObject()
-            updateJson.put("is_used", true)
+            val updateJson = JSONObject().put("is_used", true)
             val os = OutputStreamWriter(updateConn.outputStream)
             os.write(updateJson.toString())
             os.flush()
             os.close()
             
-            // 4. Süreyi hesapla ve cihaza kaydet
             val days = codeData.optInt("duration_days", 30)
             val endDateMs = System.currentTimeMillis() + (days * 24L * 60L * 60L * 1000L)
             
@@ -154,7 +136,6 @@ object RedeemManager {
                 .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
                 .apply()
 
-            // VIP tablosuna yaz
             try {
                 val vipUrl = URL("$SUPABASE_URL/rest/v1/vip_subscriptions")
                 val vipConn = vipUrl.openConnection() as HttpURLConnection
@@ -162,11 +143,10 @@ object RedeemManager {
                 vipConn.doOutput = true
                 vipConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
                 vipConn.setRequestProperty("Content-Type", "application/json")
-                vipConn.setRequestProperty("Prefer", "resolution=merge-duplicates")
                 
                 val vipJson = JSONObject()
                 vipJson.put("device_id", deviceId)
-                vipJson.put("start_date", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date()))
+                vipJson.put("start_date", sdf.format(Date()))
                 vipJson.put("end_date", endDateStr + "Z")
                 vipJson.put("is_active", true)
                 
