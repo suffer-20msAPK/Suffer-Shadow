@@ -509,8 +509,7 @@ fun AppRoot() {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        val (isVip, endDateStr) = RedeemManager.checkVip(context)
-        isVipUser = isVip
+        val (isVip, endDateStr) = RedeemManager.checkVip(context, prefs.getString("logged_in_phone", "") ?: "")
         if (isVip && endDateStr != null) {
             vipDaysLeft = calculateDaysLeft(endDateStr)
         }
@@ -803,7 +802,7 @@ if (showVipScreen) {
             
             scope.launch {
                 kotlinx.coroutines.delay(1000)
-                val (_, end) = RedeemManager.checkVip(context)
+                val (_, end) = RedeemManager.checkVip(context, prefs.getString("logged_in_phone", "") ?: "")
                 if (end != null) vipDaysLeft = calculateDaysLeft(end)
             }
             showVipScreen = false
