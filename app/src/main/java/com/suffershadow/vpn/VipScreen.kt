@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-private const val TELEGRAM_USERNAME = "suffer_pubg" // Telegram kullanıcı adın
+private const val TELEGRAM_USERNAME = "suffer_pubg"
 
 @Composable
 fun VipScreen(
@@ -38,20 +38,21 @@ fun VipScreen(
     var isError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var vipEndDate by remember { mutableStateOf<String?>(null) }
+    
+    // Telefon numarasını alıyoruz
+    val phoneId = prefs.getString("logged_in_phone", "") ?: ""
 
-    // Ekran açıldığında mevcut VIP durumunu kontrol et
     LaunchedEffect(Unit) {
-        val (isVip, endDate) = RedeemManager.checkVip(context)
+        val (isVip, endDate) = RedeemManager.checkVip(context, phoneId)
         if (isVip) {
             vipEndDate = endDate
-            onVipActivated() // Zaten VIP ise doğrudan geç
+            onVipActivated()
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // Arka plan rengi tam siyah ve üstten hafif kırmızı gradient
             .background(Brush.verticalGradient(listOf(Color(0xFF1A0000), ShadowBgDark, ShadowBgDark)))
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
@@ -59,13 +60,11 @@ fun VipScreen(
     ) {
         Spacer(Modifier.height(40.dp))
         
-        // Başlık
         Text("VIP ÜYELİK", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
         Text("Suffer Shadow ayrıcalıkları", color = ShadowRedNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         
         Spacer(Modifier.height(30.dp))
 
-        // Avantajlar Kartı
         AnimatedSurface(
             modifier = Modifier.fillMaxWidth(),
             color = ShadowCardBg,
@@ -74,17 +73,15 @@ fun VipScreen(
             Column(Modifier.padding(20.dp)) {
                 Text("NELER KAZANACAKSIN?", color = ShadowRedNeon, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(12.dp))
-                
-                // Emoji yerine profesyonel metin/sembol görünümü
                 VipFeature("✦", "Sınırsız ve kesintisiz VPN erişimi")
                 VipFeature("⚡", "Öncelikli yüksek hızlı sunucular")
                 VipFeature("🛡", "Gelişmiş DNS ve reklam engelleme")
                 VipFeature("◎", "PUBG için düşük ping optimizasyonu")
             }
         }
-                Spacer(modifier = Modifier.height(30.dp))
+        
+        Spacer(modifier = Modifier.height(30.dp))
 
-        // Telegram Satın Alma Butonu
         NeonButton(
             text = "VIP SÜRÜMÜ AÇ",
             modifier = Modifier.fillMaxWidth(),
@@ -102,16 +99,12 @@ fun VipScreen(
         
         Spacer(modifier = Modifier.height(16.dp))
         
-        Text(
-            "Ödeme sonrası size özel bir VIP kodu verilecektir.",
-            color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center
-        )
+        Text("Ödeme sonrası size özel bir VIP kodu verilecektir.", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
 
         Spacer(modifier = Modifier.height(40.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Redeem Kodu Girişi
         Text("ELİNİZDE KOD VAR MI?", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(12.dp))
         
@@ -135,14 +128,20 @@ fun VipScreen(
                     isError = true
                     return@NeonButton
                 }
+                if (phoneId.isEmpty()) {
+                    message = "VIP kodu kullanmak için önce giriş yapmalısınız."
+                    isError = true
+                    return@NeonButton
+                }
+                
                 isLoading = true
                 scope.launch {
-                    val (success, msg) = RedeemManager.redeemCode(context, code)
+                    val (success, msg) = RedeemManager.redeemCode(context, code, phoneId)
                     isLoading = false
                     message = msg
                     isError = !success
                     if (success) {
-                        val (_, endDate) = RedeemManager.checkVip(context)
+                        val (_, endDate) = RedeemManager.checkVip(context, phoneId)
                         vipEndDate = endDate
                         kotlinx.coroutines.delay(1500)
                         onVipActivated()
@@ -158,10 +157,7 @@ fun VipScreen(
 
         if (vipEndDate != null) {
             Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                "VIP Bitiş Tarihi: ${vipEndDate!!.substringBefore("T")}",
-                color = ShadowRedNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold
-            )
+            Text("VIP Bitiş Tarihi: ${vipEndDate!!.substringBefore("T")}", color = ShadowRedNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(30.dp))
@@ -170,6 +166,7 @@ fun VipScreen(
         }
     }
 }
+
 @Composable
 private fun VipFeature(icon: String, text: String) {
     Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
