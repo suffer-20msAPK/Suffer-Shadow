@@ -812,10 +812,7 @@ if (showVipScreen) {
     )
     return
 }
-    return
-} // 814. satır burası
 
-// BURAYA YAPISTIR:
 if (showVpnAnim) {
     val animState = when (VpnState.status) {
         VpnState.CONNECTED -> VpnAnimationState.CONNECTED
@@ -834,7 +831,6 @@ if (showVpnAnim) {
     return
 }
 
-Scaffold( // 815. satır burası
     Scaffold(
         containerColor = BgDark,
         contentColor = Color.White,
