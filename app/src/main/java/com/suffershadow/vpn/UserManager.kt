@@ -11,9 +11,9 @@ import java.net.URL
 import java.security.MessageDigest
 
 object UserManager {
-    // VPS IP Adresimiz
     private const val SUPABASE_URL = "http://46.8.225.27:8080"
     private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
+    private const val VPS_AUTH_TOKEN = "suffer_shadow_gizli_anahtar_123"
 
     fun hashPassword(password: String): String {
         val bytes = password.toByteArray()
@@ -30,6 +30,7 @@ object UserManager {
             conn.connectTimeout = 5000
             conn.readTimeout = 5000
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
 
             val responseCode = conn.responseCode
             if (responseCode in 200..299) {
@@ -44,7 +45,8 @@ object UserManager {
             return@withContext false
         }
     }
-        suspend fun registerUser(phoneId: String, password: String, deviceId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    
+    suspend fun registerUser(phoneId: String, password: String, deviceId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         try {
             val hashedPass = hashPassword(password)
             val json = JSONObject().apply {
@@ -62,6 +64,7 @@ object UserManager {
             conn.readTimeout = 5000
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
             conn.setRequestProperty("Prefer", "return=minimal")
 
             val os = OutputStreamWriter(conn.outputStream)
@@ -89,6 +92,7 @@ object UserManager {
             conn.connectTimeout = 5000
             conn.readTimeout = 5000
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
 
             val responseCode = conn.responseCode
             if (responseCode in 200..299) {
@@ -116,6 +120,7 @@ object UserManager {
                     updateConn.readTimeout = 5000
                     updateConn.setRequestProperty("Content-Type", "application/json")
                     updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+                    updateConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
                     
                     val updateJson = JSONObject().put("device_id", deviceId)
                     val os = OutputStreamWriter(updateConn.outputStream)
