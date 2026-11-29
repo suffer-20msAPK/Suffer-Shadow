@@ -1,177 +1,147 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.suffershadow.vpn
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
-private const val TELEGRAM_USERNAME = "suffer_pubg"
-
-@Composable
-fun VipScreen(
-    prefs: android.content.SharedPreferences,
-    onVipActivated: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    var isError by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(false) }
-    var vipEndDate by remember { mutableStateOf<String?>(null) }
+object RedeemManager {
+    private const val SUPABASE_URL = "http://46.8.225.27:8080"
+    private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
+    private const val VPS_AUTH_TOKEN = "suffer_shadow_gizli_anahtar_123"
     
-    // Telefon numarasını prefs'ten alıyoruz
-    val phoneId = prefs.getString("logged_in_phone", "") ?: ""
+    private const val PREF_NAME = "suffer"
+    private const val KEY_DEVICE_ID = "device_id"
+    private const val KEY_VIP_END = "vip_end_date"
+    private const val KEY_IS_VIP = "is_vip"
 
-    LaunchedEffect(Unit) {
-        val (isVip, endDate) = RedeemManager.checkVip(context, phoneId)
-        if (isVip) {
-            vipEndDate = endDate
-            onVipActivated()
+    fun getDeviceId(context: Context): String {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        var id = prefs.getString(KEY_DEVICE_ID, null)
+        if (id == null) {
+            id = UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_DEVICE_ID, id).apply()
         }
+        return id
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF1A0000), ShadowBgDark, ShadowBgDark)))
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.height(40.dp))
+    suspend fun checkVip(context: Context, phoneId: String): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+        if (phoneId.isEmpty()) return@withContext Pair(false, null)
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         
-        Text("VIP ÜYELİK", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-        Text("Suffer Shadow ayrıcalıkları", color = ShadowRedNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        
-        Spacer(Modifier.height(30.dp))
+        try {
+            val url = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId&select=vip_end_date")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
 
-        AnimatedSurface(
-            modifier = Modifier.fillMaxWidth(),
-            color = ShadowCardBg,
-            shape = RoundedCornerShape(20.dp)
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Text("NELER KAZANACAKSIN?", color = ShadowRedNeon, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(12.dp))
-                VipFeature("✦", "Sınırsız ve kesintisiz VPN erişimi")
-                VipFeature("⚡", "Öncelikli yüksek hızlı sunucular")
-                VipFeature("🛡", "Gelişmiş DNS ve reklam engelleme")
-                VipFeature("◎", "PUBG için düşük ping optimizasyonu")
-            }
-        }
-        
-        Spacer(modifier = Modifier.height(30.dp))
-
-        NeonButton(
-            text = "VIP SÜRÜMÜ AÇ",
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$TELEGRAM_USERNAME"))
-                    context.startActivity(intent)
-                } catch (e: Exception) {
-                    message = "Telegram açılamadı. Lütfen yüklü olduğundan emin olun."
-                    isError = true
-                }
-            },
-            leading = "➤"
-        )
-        
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        Text("Ödeme sonrası size özel bir VIP kodu verilecektir.", color = TextMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
-
-        Spacer(modifier = Modifier.height(40.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text("ELİNİZDE KOD VAR MI?", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(12.dp))
-        
-        OutlinedTextField(
-            value = code,
-            onValueChange = { code = it.uppercase(java.util.Locale.US).filter { c -> c.isLetterOrDigit() || c == '-' } },
-            label = { Text("VIP Kodu", color = TextMuted) },
-            placeholder = { Text("SHADOW-XXXX-XXXX", color = TextMuted.copy(alpha = 0.5f)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        
-        NeonButton(
-            text = if (isLoading) "Doğrulanıyor..." else "KODU ETKİNLEŞTİR",
-            modifier = Modifier.fillMaxWidth(),
-            secondary = true,
-            onClick = {
-                if (code.length < 5) {
-                    message = "Lütfen geçerli bir kod girin."
-                    isError = true
-                    return@NeonButton
-                }
-                if (phoneId.isEmpty()) {
-                    message = "VIP kodu kullanmak için önce giriş yapmalısınız."
-                    isError = true
-                    return@NeonButton
-                }
-                
-                isLoading = true
-                scope.launch {
-                    val (success, msg) = RedeemManager.redeemCode(context, code, phoneId)
-                    isLoading = false
-                    message = msg
-                    isError = !success
-                    if (success) {
-                        val (_, endDate) = RedeemManager.checkVip(context, phoneId)
-                        vipEndDate = endDate
-                        kotlinx.coroutines.delay(1500)
-                        onVipActivated()
+            if (conn.responseCode in 200..299) {
+                val response = conn.inputStream.bufferedReader().use { it.readText() }
+                val jsonArray = JSONArray(response)
+                if (jsonArray.length() > 0) {
+                    val obj = jsonArray.getJSONObject(0)
+                    val endDateStr = obj.optString("vip_end_date", "")
+                    
+                    if (endDateStr.isNotEmpty() && endDateStr != "null") {
+                        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                        sdf.timeZone = TimeZone.getTimeZone("UTC")
+                        val endDate = try { sdf.parse(endDateStr.replace("Z", "").substringBefore(".")) } catch (ex: Exception) { null }
+                        
+                        if (endDate != null && Date().before(endDate)) {
+                            prefs.edit().putBoolean(KEY_IS_VIP, true).putString(KEY_VIP_END, endDateStr).apply()
+                            return@withContext Pair(true, endDateStr)
+                        }
                     }
                 }
             }
-        )
-
-        if (message.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(message, color = if (isError) ShadowRedNeon else AccentGreen, fontSize = 13.sp, textAlign = TextAlign.Center)
+        } catch (e: Exception) {
+            val cachedIsVip = prefs.getBoolean(KEY_IS_VIP, false)
+            val cachedEnd = prefs.getString(KEY_VIP_END, null)
+            if (cachedIsVip && cachedEnd != null) {
+                return@withContext Pair(true, cachedEnd)
+            }
         }
-
-        if (vipEndDate != null) {
-            Spacer(modifier = Modifier.height(20.dp))
-            Text("VIP Bitiş Tarihi: ${vipEndDate!!.substringBefore("T")}", color = ShadowRedNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-
-        Spacer(modifier = Modifier.height(30.dp))
-        TextButton(onClick = onDismiss) {
-            Text("Geri Dön", color = TextMuted)
-        }
+        prefs.edit().putBoolean(KEY_IS_VIP, false).apply()
+        return@withContext Pair(false, null)
     }
-}
 
-@Composable
-private fun VipFeature(icon: String, text: String) {
-    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(icon, fontSize = 18.sp, color = ShadowRedNeon)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(text, color = Color.White, fontSize = 14.sp)
+    suspend fun redeemCode(context: Context, code: String, phoneId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val cleanCode = code.trim().toUpperCase()
+        
+        try {
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(cleanCode.toByteArray())
+            val codeHash = digest.fold("") { str, it -> str + "%02x".format(it) }
+
+            val url = URL("$SUPABASE_URL/rest/v1/redeem_codes?code_hash=eq.$codeHash&select=*")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
+
+            if (conn.responseCode !in 200..299) return@withContext Pair(false, "Sunucu Hatası: ${conn.responseCode}")
+
+            val response = conn.inputStream.bufferedReader().use { it.readText() }
+            val jsonArray = JSONArray(response)
+            
+            if (jsonArray.length() == 0) return@withContext Pair(false, "Geçersiz kod.")
+            
+            val codeData = jsonArray.getJSONObject(0)
+            if (codeData.optBoolean("is_used", false)) return@withContext Pair(false, "Bu kod daha önce kullanılmış.")
+            
+            val id = codeData.getString("id")
+            val updateUrl = URL("$SUPABASE_URL/rest/v1/redeem_codes?id=eq.$id")
+            val updateConn = updateUrl.openConnection() as HttpURLConnection
+            updateConn.requestMethod = "PATCH"
+            updateConn.doOutput = true
+            updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            updateConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
+            updateConn.setRequestProperty("Content-Type", "application/json")
+            
+            val os = OutputStreamWriter(updateConn.outputStream)
+            os.write(JSONObject().put("is_used", true).toString())
+            os.flush()
+            os.close()
+
+            if (updateConn.responseCode !in 200..299) {
+                 return@withContext Pair(false, "Kod kullanılamadı, lütfen tekrar deneyin.")
+            }
+            
+            val days = codeData.optInt("duration_days", 30)
+            val endDateMs = System.currentTimeMillis() + (days * 24L * 60L * 60L * 1000L)
+            
+            val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            val endDateStr = sdf.format(Date(endDateMs))
+
+            val vipUpdateUrl = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId")
+            val vipConn = vipUpdateUrl.openConnection() as HttpURLConnection
+            vipConn.requestMethod = "PATCH"
+            vipConn.doOutput = true
+            vipConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            vipConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
+            vipConn.setRequestProperty("Content-Type", "application/json")
+            
+            val vipJson = JSONObject().put("vip_end_date", endDateStr)
+            val vos = OutputStreamWriter(vipConn.outputStream)
+            vos.write(vipJson.toString())
+            vos.flush()
+            vos.close()
+                
+            return@withContext Pair(true, "$days Günlük VIP Başarıyla Aktif Edildi!")
+            
+        } catch (e: Exception) {
+            return@withContext Pair(false, "Bağlantı hatası: ${e.message}")
+        }
     }
 }
