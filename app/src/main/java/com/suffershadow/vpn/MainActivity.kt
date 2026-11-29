@@ -674,16 +674,29 @@ BackHandler(enabled = showServers) { showServers = false }
 
 val onSelect: (Int) -> Unit = { index ->
     feedback(FeedbackType.TAP)
-    selected = index
-    save()
-    showServers = false
-    val server = allServers.getOrNull(index)
-    if (server != null) {
-        if (VpnState.status == VpnState.CONNECTED || VpnState.status == VpnState.CONNECTING) {
-            stopVpnService(context)
-            Handler(Looper.getMainLooper()).postDelayed({ connect(server) }, 900)
-        } else {
-            connect(server)
+    
+    val isLoggedIn = prefs.getBoolean("is_logged_in", false)
+    if (!isLoggedIn) {
+        android.widget.Toast.makeText(context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
+        tab = 2 // Profil sekmesine at
+        showServers = false
+        feedback(FeedbackType.ERROR)
+    } else if (!isVipUser) {
+        feedback(FeedbackType.ERROR)
+        showServers = false
+        showVipScreen = true
+    } else {
+        selected = index
+        save()
+        showServers = false
+        val server = allServers.getOrNull(index)
+        if (server != null) {
+            if (VpnState.status == VpnState.CONNECTED || VpnState.status == VpnState.CONNECTING) {
+                stopVpnService(context)
+                Handler(Looper.getMainLooper()).postDelayed({ connect(server) }, 900)
+            } else {
+                connect(server)
+            }
         }
     }
 }
