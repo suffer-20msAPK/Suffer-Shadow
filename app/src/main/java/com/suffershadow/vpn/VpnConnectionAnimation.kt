@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
+
 package com.suffershadow.vpn
 
 import android.media.AudioManager
@@ -72,7 +74,7 @@ fun VpnConnectionAnimation(
     val failed = state == VpnAnimationState.FAILED
     val activeColor = if (success) NeonGreen else NeonRed
 
-    var elapsed by remember(state) { mutableIntStateOf(0) }
+    var elapsed by remember(state) { mutableStateOf(0) }
 
     LaunchedEffect(state) {
         if (state == VpnAnimationState.CONNECTING) {
@@ -168,7 +170,8 @@ fun VpnConnectionAnimation(
                     )
                 }
             }
-                        Spacer(Modifier.height(35.dp))
+
+            Spacer(Modifier.height(35.dp))
 
             AnimatedContent(targetState = state, label = "status") { current ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -206,7 +209,6 @@ fun VpnConnectionAnimation(
 
             Spacer(Modifier.height(28.dp))
 
-            // Bağlantı bilgileri
             Column(
                 Modifier
                     .fillMaxWidth()
