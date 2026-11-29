@@ -503,6 +503,7 @@ fun AppRoot() {
     val prefs = remember { context.getSharedPreferences("suffer", Context.MODE_PRIVATE) }
     
     var showVipScreen by remember { mutableStateOf(false) }
+    var showVpnAnim by remember { mutableStateOf(false) }
     var isVipUser by remember { mutableStateOf(false) }
     var vipDaysLeft by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -811,6 +812,29 @@ if (showVipScreen) {
     )
     return
 }
+    return
+} // 814. satır burası
+
+// BURAYA YAPISTIR:
+if (showVpnAnim) {
+    val animState = when (VpnState.status) {
+        VpnState.CONNECTED -> VpnAnimationState.CONNECTED
+        VpnState.CONNECTING -> VpnAnimationState.CONNECTING
+        VpnState.ERROR -> VpnAnimationState.FAILED
+        else -> VpnAnimationState.IDLE
+    }
+    VpnConnectionAnimation(
+        state = animState,
+        serverName = current?.name ?: "Bilinmiyor",
+        onCancel = {
+            showVpnAnim = false
+            stopVpnService(context)
+        }
+    )
+    return
+}
+
+Scaffold( // 815. satır burası
     Scaffold(
         containerColor = BgDark,
         contentColor = Color.White,
@@ -882,6 +906,7 @@ if (showVipScreen) {
                                 showServers = true
                             } else {
                                 feedback(FeedbackType.CONNECT)
+                                showVpnAnim = true
                                 toggleVpn()
                             }
                         }
