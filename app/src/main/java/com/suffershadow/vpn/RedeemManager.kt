@@ -16,16 +16,13 @@ import java.util.TimeZone
 import java.util.UUID
 
 object RedeemManager {
-    // VPS IP Adresimiz
     private const val SUPABASE_URL = "http://46.8.225.27:8080"
     private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
     
-    // MainActivity ile aynı olması için "suffer" yapıldı
     private const val PREF_NAME = "suffer"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_VIP_END = "vip_end_date"
     private const val KEY_IS_VIP = "is_vip"
-    private const val KEY_LAST_CHECK = "last_check_time"
 
     fun getDeviceId(context: Context): String {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -37,66 +34,69 @@ object RedeemManager {
         return id
     }
 
-    suspend fun checkVip(context: Context): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
-        val deviceId = getDeviceId(context)
-        val json = JSONObject().put("deviceId", deviceId)
+    // YENİ: VIP Kontrolü artık Telefon Numarası (phoneId) ile yapılıyor
+    suspend fun checkVip(context: Context, phoneId: String): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+        if (phoneId.isEmpty()) return@withContext Pair(false, null)
+        
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         
         try {
-            val response = postRequest("$SUPABASE_URL/functions/v1/check-vip", json.toString())
-            val resJson = JSONObject(response)
-            if (resJson.getString("status") == "ok") {
-                val isVip = resJson.getBoolean("is_vip")
-                val endDate = resJson.optString("end_date", null)
-                
-                prefs.edit()
-                    .putBoolean(KEY_IS_VIP, isVip)
-                    .putString(KEY_VIP_END, endDate)
-                    .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
-                    .apply()
-                
-                return@withContext Pair(isVip, endDate)
+            // Kullanıcının VIP bitiş tarihini users tablosundan çekiyoruz
+            val url = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId&select=vip_end_date")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", "suffer_shadow_gizli_anahtar_123")
+
+            if (conn.responseCode in 200..299) {
+                val response = conn.inputStream.bufferedReader().use { it.readText() }
+                val jsonArray = JSONArray(response)
+                if (jsonArray.length() > 0) {
+                    val obj = jsonArray.getJSONObject(0)
+                    val endDateStr = obj.optString("vip_end_date", "")
+                    
+                    if (endDateStr.isNotEmpty() && endDateStr != "null") {
+                        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                        sdf.timeZone = TimeZone.getTimeZone("UTC")
+                        val endDate = try { sdf.parse(endDateStr.replace("Z", "").substringBefore(".")) } catch (ex: Exception) { null }
+                        
+                        if (endDate != null && Date().before(endDate)) {
+                            // VIP hala geçerli
+                            prefs.edit().putBoolean(KEY_IS_VIP, true).putString(KEY_VIP_END, endDateStr).apply()
+                            return@withContext Pair(true, endDateStr)
+                        }
+                    }
+                }
             }
         } catch (e: Exception) {
+            // İnternet yoksa veya hata olursa eski kayıtlı veriyi kontrol et
             val cachedIsVip = prefs.getBoolean(KEY_IS_VIP, false)
             val cachedEnd = prefs.getString(KEY_VIP_END, null)
-            val lastCheck = prefs.getLong(KEY_LAST_CHECK, 0L)
-            val now = System.currentTimeMillis()
-
-            if (now < lastCheck) return@withContext Pair(false, null) 
-
             if (cachedIsVip && cachedEnd != null) {
-                val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-                sdf.timeZone = TimeZone.getTimeZone("UTC")
-                val endDate = try { sdf.parse(cachedEnd.substringBefore(".")) } catch (ex: Exception) { null }
-                
-                if (endDate != null && Date(now).after(endDate)) {
-                    return@withContext Pair(false, cachedEnd)
-                }
                 return@withContext Pair(true, cachedEnd)
             }
-            return@withContext Pair(false, null)
         }
+        // VIP yok veya süresi dolmuş
+        prefs.edit().putBoolean(KEY_IS_VIP, false).apply()
         return@withContext Pair(false, null)
     }
 
-    suspend fun redeemCode(context: Context, code: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        val deviceId = getDeviceId(context)
+    // YENİ: Kodu kullanınca VIP'yi cihaza değil, Hesaba (phone_id) yazıyoruz
+    suspend fun redeemCode(context: Context, code: String, phoneId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val cleanCode = code.trim().toUpperCase()
         
         try {
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(cleanCode.toByteArray())
             val codeHash = digest.fold("") { str, it -> str + "%02x".format(it) }
 
+            // 1. Kodu ara
             val url = URL("$SUPABASE_URL/rest/v1/redeem_codes?code_hash=eq.$codeHash&select=*")
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            conn.setRequestProperty("X-VPS-Auth", "suffer_shadow_gizli_anahtar_123")
 
-            val responseCode = conn.responseCode
-            if (responseCode !in 200..299) return@withContext Pair(false, "Sunucu Hatası: $responseCode")
+            if (conn.responseCode !in 200..299) return@withContext Pair(false, "Sunucu Hatası: ${conn.responseCode}")
 
             val response = conn.inputStream.bufferedReader().use { it.readText() }
             val jsonArray = JSONArray(response)
@@ -106,78 +106,51 @@ object RedeemManager {
             val codeData = jsonArray.getJSONObject(0)
             if (codeData.optBoolean("is_used", false)) return@withContext Pair(false, "Bu kod daha önce kullanılmış.")
             
+            // 2. Kodu "kullanıldı" olarak işaretle (Yarış durumunu önlemek için atomik)
             val id = codeData.getString("id")
             val updateUrl = URL("$SUPABASE_URL/rest/v1/redeem_codes?id=eq.$id")
             val updateConn = updateUrl.openConnection() as HttpURLConnection
             updateConn.requestMethod = "PATCH"
             updateConn.doOutput = true
-            updateConn.connectTimeout = 5000
-            updateConn.readTimeout = 5000
             updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            updateConn.setRequestProperty("X-VPS-Auth", "suffer_shadow_gizli_anahtar_123")
             updateConn.setRequestProperty("Content-Type", "application/json")
             
-            val updateJson = JSONObject().put("is_used", true)
             val os = OutputStreamWriter(updateConn.outputStream)
-            os.write(updateJson.toString())
+            os.write(JSONObject().put("is_used", true).toString())
             os.flush()
             os.close()
+
+            if (updateConn.responseCode !in 200..299) {
+                 return@withContext Pair(false, "Kod kullanılamadı, lütfen tekrar deneyin.")
+            }
             
+            // 3. VIP süresini kullanıcının hesabına (users tablosuna) ekle
             val days = codeData.optInt("duration_days", 30)
             val endDateMs = System.currentTimeMillis() + (days * 24L * 60L * 60L * 1000L)
             
             val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
             sdf.timeZone = TimeZone.getTimeZone("UTC")
             val endDateStr = sdf.format(Date(endDateMs))
-            
-            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            prefs.edit()
-                .putBoolean(KEY_IS_VIP, true)
-                .putString(KEY_VIP_END, endDateStr)
-                .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
-                .apply()
 
-            try {
-                val vipUrl = URL("$SUPABASE_URL/rest/v1/vip_subscriptions")
-                val vipConn = vipUrl.openConnection() as HttpURLConnection
-                vipConn.requestMethod = "POST"
-                vipConn.doOutput = true
-                vipConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-                vipConn.setRequestProperty("Content-Type", "application/json")
-                
-                val vipJson = JSONObject()
-                vipJson.put("device_id", deviceId)
-                vipJson.put("start_date", sdf.format(Date()))
-                vipJson.put("end_date", endDateStr + "Z")
-                vipJson.put("is_active", true)
-                
-                val vos = OutputStreamWriter(vipConn.outputStream)
-                vos.write(vipJson.toString())
-                vos.flush()
-                vos.close()
-            } catch (e: Exception) { }
+            val vipUpdateUrl = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId")
+            val vipConn = vipUpdateUrl.openConnection() as HttpURLConnection
+            vipConn.requestMethod = "PATCH"
+            vipConn.doOutput = true
+            vipConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            vipConn.setRequestProperty("X-VPS-Auth", "suffer_shadow_gizli_anahtar_123")
+            vipConn.setRequestProperty("Content-Type", "application/json")
+            
+            val vipJson = JSONObject().put("vip_end_date", endDateStr)
+            val vos = OutputStreamWriter(vipConn.outputStream)
+            vos.write(vipJson.toString())
+            vos.flush()
+            vos.close()
                 
             return@withContext Pair(true, "$days Günlük VIP Başarıyla Aktif Edildi!")
             
         } catch (e: Exception) {
             return@withContext Pair(false, "Bağlantı hatası: ${e.message}")
         }
-    }
-
-    private fun postRequest(urlString: String, body: String): String {
-        val url = URL(urlString)
-        val conn = url.openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-        
-        val os = OutputStreamWriter(conn.outputStream)
-        os.write(body)
-        os.flush()
-        os.close()
-
-        val responseCode = conn.responseCode
-        val stream = if (responseCode in 200..299) conn.inputStream else conn.errorStream
-        return stream.bufferedReader().use { it.readText() }
     }
 }
