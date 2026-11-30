@@ -1,6 +1,7 @@
 package com.suffershadow.vpn
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -8,141 +9,149 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
-object UserManager {
+object RedeemManager {
     private const val SUPABASE_URL = "http://46.8.225.27:8080"
     private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
     private const val VPS_AUTH_TOKEN = "suffer_shadow_gizli_anahtar_123"
+    
+    private const val PREF_NAME = "suffer"
+    private const val KEY_DEVICE_ID = "device_id"
+    private const val KEY_VIP_END = "vip_end_date"
+    private const val KEY_IS_VIP = "is_vip"
 
-    fun hashPassword(password: String): String {
-        val bytes = password.toByteArray()
-        val md = MessageDigest.getInstance("SHA-256")
-        val digest = md.digest(bytes)
-        return digest.fold("") { str, it -> str + "%02x".format(it) }
+    fun getDeviceId(context: Context): String {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        var id = prefs.getString(KEY_DEVICE_ID, null)
+        
+        if (id == null) {
+            // Rastgele UUID yerine telefonun kalıcı donanım ID'sini (ANDROID_ID) alıyoruz.
+            // Bu sayede uygulama silinip yüklense bile bu ID değişmez.
+            val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+            
+            id = if (androidId != null && androidId.isNotEmpty()) {
+                androidId
+            } else {
+                // Çok nadir de olsa Android ID alınamazsa rastgele üretip kaydediyoruz
+                UUID.randomUUID().toString()
+            }
+            prefs.edit().putString(KEY_DEVICE_ID, id).apply()
+        }
+        return id
     }
 
-    suspend fun checkUserExists(phoneId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun checkVip(context: Context, phoneId: String): Pair<Boolean, String?> = withContext(Dispatchers.IO) {
+        if (phoneId.isEmpty()) return@withContext Pair(false, null)
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        
         try {
-            val url = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId&select=id")
+            val url = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId&select=vip_end_date")
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
             conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
 
-            val responseCode = conn.responseCode
-            if (responseCode in 200..299) {
+            if (conn.responseCode in 200..299) {
                 val response = conn.inputStream.bufferedReader().use { it.readText() }
                 val jsonArray = JSONArray(response)
-                return@withContext jsonArray.length() > 0
-            } else {
-                return@withContext false
+                if (jsonArray.length() > 0) {
+                    val obj = jsonArray.getJSONObject(0)
+                    val endDateStr = obj.optString("vip_end_date", "")
+                    
+                    if (endDateStr.isNotEmpty() && endDateStr != "null") {
+                        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                        sdf.timeZone = TimeZone.getTimeZone("UTC")
+                        val endDate = try { sdf.parse(endDateStr.replace("Z", "").substringBefore(".")) } catch (ex: Exception) { null }
+                        
+                        if (endDate != null && Date().before(endDate)) {
+                            prefs.edit().putBoolean(KEY_IS_VIP, true).putString(KEY_VIP_END, endDateStr).apply()
+                            return@withContext Pair(true, endDateStr)
+                        }
+                    }
+                }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
-            return@withContext false
-        }
-    }
-    
-    suspend fun registerUser(phoneId: String, password: String, deviceId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        try {
-            val hashedPass = hashPassword(password)
-            val json = JSONObject().apply {
-                put("phone_id", phoneId)
-                put("password", hashedPass)
-                put("device_id", deviceId) // Cihaz ID'si burada kaydediliyor
-                put("status", "active")
+            val cachedIsVip = prefs.getBoolean(KEY_IS_VIP, false)
+            val cachedEnd = prefs.getString(KEY_VIP_END, null)
+            if (cachedIsVip && cachedEnd != null) {
+                return@withContext Pair(true, cachedEnd)
             }
+        }
+        prefs.edit().putBoolean(KEY_IS_VIP, false).apply()
+        return@withContext Pair(false, null)
+    }
 
-            val url = URL("$SUPABASE_URL/rest/v1/users")
+    suspend fun redeemCode(context: Context, code: String, phoneId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val cleanCode = code.trim().toUpperCase()
+        
+        try {
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(cleanCode.toByteArray())
+            val codeHash = digest.fold("") { str, it -> str + "%02x".format(it) }
+
+            val url = URL("$SUPABASE_URL/rest/v1/redeem_codes?code_hash=eq.$codeHash&select=*")
             val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
-            conn.setRequestProperty("Content-Type", "application/json")
+            conn.requestMethod = "GET"
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
             conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
-            conn.setRequestProperty("Prefer", "return=minimal")
 
-            val os = OutputStreamWriter(conn.outputStream)
-            os.write(json.toString())
+            if (conn.responseCode !in 200..299) return@withContext Pair(false, "Sunucu Hatası: ${conn.responseCode}")
+
+            val response = conn.inputStream.bufferedReader().use { it.readText() }
+            val jsonArray = JSONArray(response)
+            
+            if (jsonArray.length() == 0) return@withContext Pair(false, "Geçersiz kod.")
+            
+            val codeData = jsonArray.getJSONObject(0)
+            if (codeData.optBoolean("is_used", false)) return@withContext Pair(false, "Bu kod daha önce kullanılmış.")
+            
+            val id = codeData.getString("id")
+            val updateUrl = URL("$SUPABASE_URL/rest/v1/redeem_codes?id=eq.$id")
+            val updateConn = updateUrl.openConnection() as HttpURLConnection
+            updateConn.requestMethod = "PATCH"
+            updateConn.doOutput = true
+            updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            updateConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
+            updateConn.setRequestProperty("Content-Type", "application/json")
+            
+            val os = OutputStreamWriter(updateConn.outputStream)
+            os.write(JSONObject().put("is_used", true).toString())
             os.flush()
             os.close()
 
-            if (conn.responseCode in 200..299) {
-                return@withContext Pair(true, "Kayıt başarılı")
-            } else {
-                val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Bilinmeyen Hata"
-                return@withContext Pair(false, "Kayıt başarısız: $errorBody")
+            if (updateConn.responseCode !in 200..299) {
+                 return@withContext Pair(false, "Kod kullanılamadı, lütfen tekrar deneyin.")
             }
-        } catch (e: Exception) {
-            return@withContext Pair(false, "Hata: ${e.message}")
-        }
-    }
+            
+            val days = codeData.optInt("duration_days", 30)
+            val endDateMs = System.currentTimeMillis() + (days * 24L * 60L * 60L * 1000L)
+            
+            val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            val endDateStr = sdf.format(Date(endDateMs))
 
-    suspend fun loginUser(phoneId: String, password: String, deviceId: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        try {
-            val hashedPass = hashPassword(password)
-            val url = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId&password=eq.$hashedPass&select=*")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
-            conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
-
-            val responseCode = conn.responseCode
-            if (responseCode in 200..299) {
-                val response = conn.inputStream.bufferedReader().use { it.readText() }
-                val jsonArray = JSONArray(response)
-
-                if (jsonArray.length() == 0) {
-                    return@withContext Pair(false, "Numara veya şifre hatalı!")
-                }
-
-                val user = jsonArray.getJSONObject(0)
-                val status = user.optString("status", "active")
-                val currentDeviceId = user.optString("device_id", "")
-
-                if (status == "suspended") {
-                    return@withContext Pair(false, "Hesabınız askıya alınmış.")
-                }
-
-                // 1 NUMARA = 1 TELEFON KURALI (Kritik Düzeltme)
-                // Eğer sunucudaki cihaz ID'si doluysa ve benim cihazımla eşleşmiyorsa girişi reddet.
-                if (currentDeviceId.isNotEmpty() && currentDeviceId != deviceId) {
-                    return@withContext Pair(false, "Bu hesap başka bir cihaza kayıtlı! Giriş yapılamaz.")
-                }
-
-                // Eğer cihaz ID'si boşsa (eski kayıtlardan kalmışsa) benim cihazımı kaydet
-                if (currentDeviceId.isEmpty()) {
-                    val updateUrl = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId")
-                    val updateConn = updateUrl.openConnection() as HttpURLConnection
-                    updateConn.requestMethod = "PATCH"
-                    updateConn.doOutput = true
-                    updateConn.connectTimeout = 5000
-                    updateConn.readTimeout = 5000
-                    updateConn.setRequestProperty("Content-Type", "application/json")
-                    updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-                    updateConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
-                    
-                    val updateJson = JSONObject().put("device_id", deviceId)
-                    val os = OutputStreamWriter(updateConn.outputStream)
-                    os.write(updateJson.toString())
-                    os.flush()
-                    os.close()
-                }
+            val vipUpdateUrl = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId")
+            val vipConn = vipUpdateUrl.openConnection() as HttpURLConnection
+            vipConn.requestMethod = "PATCH"
+            vipConn.doOutput = true
+            vipConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
+            vipConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
+            vipConn.setRequestProperty("Content-Type", "application/json")
+            
+            val vipJson = JSONObject().put("vip_end_date", endDateStr)
+            val vos = OutputStreamWriter(vipConn.outputStream)
+            vos.write(vipJson.toString())
+            vos.flush()
+            vos.close()
                 
-                return@withContext Pair(true, "Giriş başarılı")
-            } else {
-                val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Bilinmeyen Hata"
-                return@withContext Pair(false, "Giriş başarısız: $errorBody")
-            }
+            return@withContext Pair(true, "$days Günlük VIP Başarıyla Aktif Edildi!")
+            
         } catch (e: Exception) {
-            return@withContext Pair(false, "Hata: ${e.message}")
+            return@withContext Pair(false, "Bağlantı hatası: ${e.message}")
         }
     }
 }
