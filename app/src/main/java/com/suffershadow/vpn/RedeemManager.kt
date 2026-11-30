@@ -29,7 +29,11 @@ object RedeemManager {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         var id = prefs.getString(KEY_DEVICE_ID, null)
         if (id == null) {
-            id = UUID.randomUUID().toString()
+            // Cihazın gerçek Android ID'sini alıyoruz
+            id = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+            if (id == null || id == "9774d56d682e549c") { // Eski veya sorunlu cihazlar için yedek
+                id = UUID.randomUUID().toString()
+            }
             prefs.edit().putString(KEY_DEVICE_ID, id).apply()
         }
         return id
