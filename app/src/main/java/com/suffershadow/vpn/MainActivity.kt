@@ -401,12 +401,12 @@ fun fetchRemoteServers(category: String, context: Context, onResult: (List<Serve
                 }
             } else {
                 Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(context, "Sunucu Hatası: ${conn.responseCode}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context as Context, "Sunucu Hatası: ${conn.responseCode}", Toast.LENGTH_LONG).show()
                 }
             }
         } catch (e: Exception) { 
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(context, "Bağlantı Hatası: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context as Context, "Bağlantı Hatası: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
         Handler(Looper.getMainLooper()).post { onResult(list) }
@@ -676,7 +676,7 @@ val onSelect: (Int) -> Unit = { index ->
     
     val isLoggedIn = prefs.getBoolean("is_logged_in", false)
     if (!isLoggedIn) {
-        android.widget.Toast.makeText(context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context as Context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
         tab = 2 
         showServers = false
         feedback(FeedbackType.ERROR)
@@ -767,7 +767,7 @@ val switchToServer: (Server) -> Unit = { target ->
                 delay(15000L)
                 if (VpnState.status != VpnState.CONNECTED) {
                     android.widget.Toast.makeText(
-                        context,
+                        context as Context,
                         if (lang == "tm") "Ätiýaçlyk serwere geçip bolmady. Gaýtadan birikmegi synanyşyň." else "Yedek sunucuya geçilemedi. Tekrar bağlanmayı dene.",
                         android.widget.Toast.LENGTH_LONG
                     ).show()
@@ -901,14 +901,14 @@ Scaffold(
                     } else {
                         val isLoggedIn = prefs.getBoolean("is_logged_in", false)
                         if (!isLoggedIn) {
-                            android.widget.Toast.makeText(context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context as Context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
                             tab = 2
                             feedback(FeedbackType.ERROR)
                         } else if (!isVipUser) {
                             feedback(FeedbackType.ERROR)
                             showVipScreen = true
                         } else if (current == null) {
-                            android.widget.Toast.makeText(context, "Lütfen bir sunucu seçin!", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context as Context, "Lütfen bir sunucu seçin!", android.widget.Toast.LENGTH_SHORT).show()
                             showServers = true
                         } else {
                             feedback(FeedbackType.CONNECT)
@@ -984,7 +984,7 @@ Scaffold(
                         gameState.abAfter = null
                         gameState.ranking = emptyList()
                         gameState.backup = null
-                        android.widget.Toast.makeText(context, if (lang == "tm") "Ölçeg taryhy arassalandy" else "Ölçüm geçmişi temizlendi", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context as Context, if (lang == "tm") "Ölçeg taryhy arassalandy" else "Ölçüm geçmişi temizlendi", android.widget.Toast.LENGTH_SHORT).show()
                     },
                     prefs = prefs,
                     feedback = feedback,
@@ -1591,12 +1591,7 @@ private fun ServersTab(
                     onValueChange = { subUrlInput = it },
                     placeholder = { Text("https://.../sub/...", color = TextMuted) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ShadowRedNeon,
-                        unfocusedBorderColor = Color.DarkGray,
-                        cursorColor = ShadowRedNeon
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
@@ -1772,14 +1767,7 @@ private fun AuthDialog(
                         placeholder = { Text("61234567", color = TextMuted) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
-                        enabled = !isLoading,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ShadowRedNeon,
-                            unfocusedBorderColor = Color.DarkGray,
-                            cursorColor = ShadowRedNeon,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        )
+                        enabled = !isLoading
                     )
                 }
                 OutlinedTextField(
@@ -1788,14 +1776,7 @@ private fun AuthDialog(
                     label = { Text("Şifre", color = TextMuted) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !isLoading,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ShadowRedNeon,
-                        unfocusedBorderColor = Color.DarkGray,
-                        cursorColor = ShadowRedNeon,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    )
+                    enabled = !isLoading
                 )
                 if (isRegister) {
                     OutlinedTextField(
@@ -1804,14 +1785,7 @@ private fun AuthDialog(
                         label = { Text("Şifreyi Onayla", color = TextMuted) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isLoading,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ShadowRedNeon,
-                            unfocusedBorderColor = Color.DarkGray,
-                            cursorColor = ShadowRedNeon,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        )
+                        enabled = !isLoading
                     )
                 }
                 if (errorMsg.isNotEmpty()) {
@@ -1858,7 +1832,7 @@ private fun AuthDialog(
                                     } else {
                                         errorMsg = msg
                                         isLoading = false
-                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                        android.widget.Toast.makeText(context as Context, msg, android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 }
                             } else {
@@ -1868,13 +1842,13 @@ private fun AuthDialog(
                                 } else {
                                     errorMsg = msg
                                     isLoading = false
-                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                    android.widget.Toast.makeText(context as Context, msg, android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }
                         } catch (e: Exception) {
                             errorMsg = "Bağlantı Hatası: ${e.message}"
                             isLoading = false
-                            android.widget.Toast.makeText(context, errorMsg, android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(context as Context, errorMsg, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 },
