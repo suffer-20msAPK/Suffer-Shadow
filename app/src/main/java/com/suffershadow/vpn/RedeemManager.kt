@@ -60,7 +60,7 @@ object RedeemManager {
                     if (endDateStr.isNotEmpty() && endDateStr != "null") {
                         val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                         sdf.timeZone = TimeZone.getTimeZone("UTC")
-                        val endDate = try { sdf.parse(endDateStr.replace("Z", "").substringBefore(".")) } catch (ex: Exception) { null }
+                        val endDate = try { sdf.parse(endDateStr.replace("Z", "").substringBefore(".").replace(" ", "T")) } catch (ex: Exception) { null }
                         
                         if (endDate != null && Date().before(endDate)) {
                             prefs.edit().putBoolean(KEY_IS_VIP, true).putString(KEY_VIP_END, endDateStr).apply()
