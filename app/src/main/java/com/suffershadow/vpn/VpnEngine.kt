@@ -50,11 +50,9 @@ object VpnState {
     var delayMs by mutableStateOf(-1)
     var error by mutableStateOf("")
     var failCode by mutableStateOf(0)
-    /** Son bağlantı denemesi başarısız oldu (ayrıntılar yalnızca hata ayıklama günlüğünde). */
     var lastFailed by mutableStateOf(false)
     var logLines by mutableStateOf("")
 
-    // Gerçek trafik: bu uygulamanın fiziksel ağ üzerinden VPN sunucusuyla yaptığı veri (bayt/sn ve oturum toplamı)
     var rxBps by mutableStateOf(0L)
     var txBps by mutableStateOf(0L)
     var rxTotal by mutableStateOf(0L)
@@ -116,8 +114,7 @@ object XrayConfig {
         root.put("outbounds", JSONArray().put(outbound).put(direct))
         return root.toString()
     }
-
-    private fun vless(body: String): JSONObject {
+        private fun vless(body: String): JSONObject {
         val rest = body.removePrefix("vless://")
         val id = rest.substringBefore("@")
         val afterAt = rest.substringAfter("@")
@@ -267,182 +264,168 @@ class SufferVpnService : VpnService() {
         thread { startVpn(link) }
         return START_NOT_STICKY
     }
-
     private fun startVpn(link: String) {
+    try {
+        val logFile = File(filesDir, "xray.log")
         try {
-            val logFile = File(filesDir, "xray.log")
-            try {
-                logFile.delete()
-            } catch (e: Exception) {
-            }
-            val config = XrayConfig.build(link, logFile.absolutePath)
+            logFile.delete()
+        } catch (e: Exception) {
+        }
+        val config = XrayConfig.build(link, logFile.absolutePath)
 
-            val b = Builder()
-            b.setSession("Suffer Shadow")
-            b.setMtu(1500)
-            b.addAddress("10.10.10.2", 24)
-            b.addRoute("0.0.0.0", 0)
-            b.addDnsServer("1.1.1.1")
-            b.addDnsServer("8.8.8.8")
-            // Uygulama seçimi: seçili uygulama varsa yalnızca onlar VPN kullanır.
-            // Seçim yoksa (veya hiçbiri eklenemezse) tüm uygulamalar VPN kullanır, bu uygulama hariç.
-            val selected = (getSharedPreferences("suffer", Context.MODE_PRIVATE).getString("vpn_apps", "") ?: "")
+        val b = Builder()
+        b.setSession("Suffer Shadow")
+        b.setMtu(1500)
+        b.addAddress("10.10.10.2", 24)
+        b.addRoute("0.0.0.0", 0)
+        b.addDnsServer("1.1.1.1")
+        b.addDnsServer("8.8.8.8")
+
+        val prefs = getSharedPreferences("suffer", Context.MODE_PRIVATE)
+        val onlyPubg = prefs.getBoolean("vpn_pubg_only", false)
+
+        if (onlyPubg) {
+            // SADECE PUBG İÇİN VPN MANTIĞI
+            val pubgPkgs = listOf("com.tencent.ig", "com.pubg.krmobile", "com.vng.pubgmobile", "com.rekoo.pubgm", "com.pubg.imobile", "com.tencent.tmgp.pubgmhd", "com.tencent.iglite")
+            var addedAny = false
+            for (pkg in pubgPkgs) {
+                try {
+                    b.addAllowedApplication(pkg)
+                    addedAny = true
+                } catch (e: Exception) { }
+            }
+            if (!addedAny) {
+                try { b.addDisallowedApplication(packageName) } catch (e: Exception) { }
+            }
+        } else {
+            // NORMAL MOD
+            val selected = (prefs.getString("vpn_apps", "") ?: "")
                 .split(",").map { it.trim() }.filter { it.isNotEmpty() && it != packageName }
             var allowedCount = 0
             for (pkg in selected) {
                 try {
                     b.addAllowedApplication(pkg)
                     allowedCount++
-                } catch (e: Exception) {
-                }
+                } catch (e: Exception) { }
             }
             if (allowedCount == 0) {
-                try {
-                    b.addDisallowedApplication(packageName)
-                } catch (e: Exception) {
-                }
-            }
-
-            val p = b.establish() ?: throw IllegalStateException("VPN izni verilmedi")
-            pfd = p
-
-            Libv2ray.initCoreEnv(filesDir.absolutePath, "")
-            val c = Libv2ray.newCoreController(handler)
-            controller = c
-            c.startLoop(config, p.fd)
-
-            verify(link)
-        } catch (e: Exception) {
-            DebugLog.add(this, "vpn start: " + (e.message ?: e.javaClass.simpleName))
-            VpnState.lastFailed = true
-            cleanup()
-            stopSelf()
-        }
-    }
-
-    private fun alive(): Boolean = controller != null
-
-    private fun verify(link: String) {
-        // 1) Sunucu portuna doğrudan TCP erişimi (bilgi amaçlı; tek başına bağlantıyı başarısız saymaz)
-        val srv = parseServer(link)
-        var tcp = -1
-        if (srv != null) {
-            for (i in 0 until 2) {
-                tcp = pingServer(srv)
-                if (tcp >= 0 || !alive()) break
+                try { b.addDisallowedApplication(packageName) } catch (e: Exception) { }
             }
         }
-        if (!alive()) return
-        if (tcp >= 0) VpnState.stage = VpnState.ST_SERVER
-        Thread.sleep(400)
 
-        // 2) Tünel (Xray) üzerinden gerçek internet isteği: birden çok adresten biri yanıt verirse bağlantı gerçektir
-        VpnState.stage = VpnState.ST_VERIFY
-        var ms = -1
-        // Çekirdeğin ayağa kalkması birkaç saniye sürebilir: liste en fazla 2 tur denenir
-        for (round in 0 until 2) {
-            for (u in PROBE_URLS) {
-                if (!alive()) return
-                ms = httpViaProxy(u)
-                if (ms >= 0) break
-            }
-            if (ms >= 0) break
-            try {
-                Thread.sleep(1500L)
-            } catch (e: Exception) {
-            }
-        }
-        if (!alive()) return
-        if (ms < 0) {
-            fail(if (tcp < 0) 1 else 2)
-            return
-        }
-        val ms2 = httpViaProxy(PROBE_URLS[0])
-        if (ms2 >= 0) ms = ms2
-        if (!alive()) return
+        val p = b.establish() ?: throw IllegalStateException("VPN izni verilmedi")
+        pfd = p
 
-        // Yeni oturum: 2 saatlik süre servis tarafında da takip edilir (uygulama kapalıyken de dolar)
-        val sp = getSharedPreferences("suffer", Context.MODE_PRIVATE)
-        val bonus = sp.getLong("bonus_ms", 0L).coerceAtLeast(0L)
-        sp.edit()
-            .putLong("session_end", System.currentTimeMillis() + 2L * 60L * 60L * 1000L + bonus)
-            .putLong("bonus_ms", 0L)
-            .putBoolean("session_expired", false)
-            .apply()
+        Libv2ray.initCoreEnv(filesDir.absolutePath, "")
+        val c = Libv2ray.newCoreController(handler)
+        controller = c
+        c.startLoop(config, p.fd)
 
-        VpnState.delayMs = ms
-        VpnState.stage = VpnState.ST_DONE
-        VpnState.status = VpnState.CONNECTED
-    }
-
-    private fun httpViaProxy(url: String): Int {
-        return try {
-            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 10808))
-            val t0 = System.nanoTime()
-            val conn = URL(url).openConnection(proxy) as HttpURLConnection
-            conn.connectTimeout = 6000
-            conn.readTimeout = 6000
-            conn.instanceFollowRedirects = false
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code in 200..399) ((System.nanoTime() - t0) / 1_000_000).toInt() else -1
-        } catch (e: Exception) {
-            -1
-        }
-    }
-
-    private fun fail(code: Int) {
-        if (!alive()) return
-        try {
-            Thread.sleep(300)
-        } catch (e: Exception) {
-        }
-        val reason = when (code) {
-            1 -> "server port unreachable directly (network block or wrong link)"
-            2 -> "server port open but tunnel passes no data (link expired or encryption/params?)"
-            else -> "internet reachable but names do not resolve (DNS)"
-        }
-        DebugLog.add(this, "vpn verify failed [$code]: $reason")
-        val tail = logTail()
-        if (tail.isNotEmpty()) DebugLog.add(this, "xray: " + tail.replace('\n', ' '))
+        verify(link)
+    } catch (e: Exception) {
+        DebugLog.add(this, "vpn start: " + (e.message ?: e.javaClass.simpleName))
         VpnState.lastFailed = true
         cleanup()
         stopSelf()
     }
+}
 
+private fun alive(): Boolean = controller != null
+
+private fun verify(link: String) {
+    val srv = parseServer(link)
+    var tcp = -1
+    if (srv != null) {
+        for (i in 0 until 2) {
+            tcp = pingServer(srv)
+            if (tcp >= 0 || !alive()) break
+        }
+    }
+    if (!alive()) return
+    if (tcp >= 0) VpnState.stage = VpnState.ST_SERVER
+    Thread.sleep(400)
+
+    VpnState.stage = VpnState.ST_VERIFY
+    var ms = -1
+    for (round in 0 until 2) {
+        for (u in PROBE_URLS) {
+            if (!alive()) return
+            ms = httpViaProxy(u)
+            if (ms >= 0) break
+        }
+        if (ms >= 0) break
+        try { Thread.sleep(1500L) } catch (e: Exception) { }
+    }
+    if (!alive()) return
+    if (ms < 0) {
+        fail(if (tcp < 0) 1 else 2)
+        return
+    }
+    val ms2 = httpViaProxy(PROBE_URLS[0])
+    if (ms2 >= 0) ms = ms2
+    if (!alive()) return
+
+    val sp = getSharedPreferences("suffer", Context.MODE_PRIVATE)
+    val bonus = sp.getLong("bonus_ms", 0L).coerceAtLeast(0L)
+    sp.edit()
+        .putLong("session_end", System.currentTimeMillis() + 2L * 60L * 60L * 1000L + bonus)
+        .putLong("bonus_ms", 0L)
+        .putBoolean("session_expired", false)
+        .apply()
+
+    VpnState.delayMs = ms
+    VpnState.stage = VpnState.ST_DONE
+    VpnState.status = VpnState.CONNECTED
+}
+
+private fun httpViaProxy(url: String): Int {
+    return try {
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 10808))
+        val t0 = System.nanoTime()
+        val conn = URL(url).openConnection(proxy) as HttpURLConnection
+        conn.connectTimeout = 6000
+        conn.readTimeout = 6000
+        conn.instanceFollowRedirects = false
+        val code = conn.responseCode
+        conn.disconnect()
+        if (code in 200..399) ((System.nanoTime() - t0) / 1_000_000).toInt() else -1
+    } catch (e: Exception) { -1 }
+}
+
+private fun fail(code: Int) {
+    if (!alive()) return
+    try { Thread.sleep(300) } catch (e: Exception) { }
+    val reason = when (code) {
+        1 -> "server port unreachable directly"
+        2 -> "server port open but tunnel passes no data"
+        else -> "internet reachable but names do not resolve"
+    }
+    DebugLog.add(this, "vpn verify failed [$code]: $reason")
+    val tail = logTail()
+    if (tail.isNotEmpty()) DebugLog.add(this, "xray: " + tail.replace('\n', ' '))
+    VpnState.lastFailed = true
+    cleanup()
+    stopSelf()
+}
     private fun logTail(): String {
         return try {
             val f = File(filesDir, "xray.log")
-            if (!f.exists()) {
-                ""
-            } else {
+            if (!f.exists()) "" else {
                 val keys = listOf("failed", "rror", "arning", "reject", "refused", "timeout")
                 val lines = f.readLines().filter { l -> keys.any { k -> l.contains(k) } }
-                lines.takeLast(4).joinToString("\n") { l ->
-                    if (l.length > 170) l.takeLast(170) else l
-                }
+                lines.takeLast(4).joinToString("\n") { l -> if (l.length > 170) l.takeLast(170) else l }
             }
-        } catch (e: Exception) {
-            ""
-        }
+        } catch (e: Exception) { "" }
     }
 
     private fun cleanup() {
         val wasConnected = VpnState.status == VpnState.CONNECTED
         synchronized(notifLock) { tickerRunning = false }
-        try {
-            controller?.stopLoop()
-        } catch (e: Exception) {
-        }
+        try { controller?.stopLoop() } catch (e: Exception) { }
         controller = null
-        try {
-            pfd?.close()
-        } catch (e: Exception) {
-        }
+        try { pfd?.close() } catch (e: Exception) { }
         pfd = null
-        if (VpnState.status != VpnState.ERROR) {
-            VpnState.status = VpnState.IDLE
-        }
+        if (VpnState.status != VpnState.ERROR) VpnState.status = VpnState.IDLE
         VpnState.stage = 0
         VpnState.delayMs = -1
         VpnState.failCode = 0
@@ -451,19 +434,12 @@ class SufferVpnService : VpnService() {
         VpnState.txBps = 0L
         VpnState.rxTotal = 0L
         VpnState.txTotal = 0L
-        try {
-            stopForeground(true)
-        } catch (e: Exception) {
-        }
-        try {
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID)
-        } catch (e: Exception) {
-        }
+        try { stopForeground(true) } catch (e: Exception) { }
+        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIF_ID) } catch (e: Exception) { }
         if (wasConnected) postDisconnectedNotification()
     }
 
-    private fun isTm(): Boolean =
-        getSharedPreferences("suffer", Context.MODE_PRIVATE).getString("lang", "tr") == "tm"
+    private fun isTm(): Boolean = getSharedPreferences("suffer", Context.MODE_PRIVATE).getString("lang", "tr") == "tm"
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -473,8 +449,7 @@ class SufferVpnService : VpnService() {
     }
 
     private fun openAppIntent(): PendingIntent {
-        val i = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -484,44 +459,29 @@ class SufferVpnService : VpnService() {
     private fun showNotification() {
         try {
             ensureChannel()
-            val n = builder()
-                .setContentTitle("SUFFER SHADOW VPN")
-                .setContentText(if (isTm()) "Birigýär..." else "Bağlanılıyor...")
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentIntent(openAppIntent())
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build()
+            val n = builder().setContentTitle("SUFFER SHADOW VPN").setContentText(if (isTm()) "Birigýär..." else "Bağlanılıyor...")
+                .setSmallIcon(android.R.drawable.ic_lock_lock).setContentIntent(openAppIntent()).setOngoing(true).setOnlyAlertOnce(true).build()
             startForeground(NOTIF_ID, n)
-        } catch (e: Exception) {
-        }
+        } catch (e: Exception) { }
     }
 
     private fun postDisconnectedNotification() {
         try {
             ensureChannel()
-            val nb = builder()
-                .setContentTitle("SUFFER SHADOW VPN")
-                .setContentText(if (isTm()) "Birikme: Kesildi" else "Bağlantı: Kesildi")
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentIntent(openAppIntent())
-                .setAutoCancel(true)
+            val nb = builder().setContentTitle("SUFFER SHADOW VPN").setContentText(if (isTm()) "Birikme: Kesildi" else "Bağlantı: Kesildi")
+                .setSmallIcon(android.R.drawable.ic_lock_lock).setContentIntent(openAppIntent()).setAutoCancel(true)
             if (Build.VERSION.SDK_INT >= 26) nb.setTimeoutAfter(8000L)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID + 1, nb.build())
-        } catch (e: Exception) {
-        }
+        } catch (e: Exception) { }
     }
 
     private fun fmtSpeed(bps: Long): String {
         val kb = bps / 1024.0
-        return if (kb >= 1024.0) String.format(Locale.US, "%.1f MB/s", kb / 1024.0)
-        else String.format(Locale.US, "%d KB/s", kb.toLong())
+        return if (kb >= 1024.0) String.format(Locale.US, "%.1f MB/s", kb / 1024.0) else String.format(Locale.US, "%d KB/s", kb.toLong())
     }
 
     private fun fmtBytes(b: Long): String {
-        val kb = b / 1024.0
-        val mb = kb / 1024.0
-        val gb = mb / 1024.0
+        val kb = b / 1024.0; val mb = kb / 1024.0; val gb = mb / 1024.0
         return when {
             gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
             mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
@@ -529,48 +489,25 @@ class SufferVpnService : VpnService() {
         }
     }
 
-    /**
-     * Her saniye: gerçek trafik hızını ölç, bildirimi güncelle, 2 saatlik oturum süresini kontrol et,
-     * 15 sn'de bir tünel gecikmesini yeniden ölç. Hız, bu uygulamanın (Xray çekirdeği dahil) fiziksel ağ
-     * üzerinden VPN sunucusuyla yaptığı gerçek veri trafiğidir (şifreleme ek yükü dahil).
-     */
     private fun startTicker() {
-        synchronized(notifLock) {
-            if (tickerRunning) return
-            tickerRunning = true
-        }
+        synchronized(notifLock) { if (tickerRunning) return; tickerRunning = true }
         thread {
             val uid = android.os.Process.myUid()
             val prefs = getSharedPreferences("suffer", Context.MODE_PRIVATE)
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             var wasConnected = false
-            var baseRx = 0L
-            var baseTx = 0L
-            var lastRx = 0L
-            var lastTx = 0L
-            var lastT = 0L
-            var lastProbe = 0L
-            var fails = 0
+            var baseRx = 0L; var baseTx = 0L; var lastRx = 0L; var lastTx = 0L; var lastT = 0L; var lastProbe = 0L; var fails = 0
             while (tickerRunning) {
                 var remainText = ""
                 try {
-                    val rx = TrafficStats.getUidRxBytes(uid)
-                    val tx = TrafficStats.getUidTxBytes(uid)
-                    val supported = rx >= 0 && tx >= 0
-                    val now = System.currentTimeMillis()
+                    val rx = TrafficStats.getUidRxBytes(uid); val tx = TrafficStats.getUidTxBytes(uid)
+                    val supported = rx >= 0 && tx >= 0; val now = System.currentTimeMillis()
                     val connected = VpnState.status == VpnState.CONNECTED
-                    var down = 0L
-                    var up = 0L
-                    VpnState.speedSupported = supported
+                    var down = 0L; var up = 0L; VpnState.speedSupported = supported
 
                     if (connected) {
                         if (!wasConnected) {
-                            wasConnected = true
-                            baseRx = rx; baseTx = tx
-                            lastRx = rx; lastTx = tx
-                            lastT = now
-                            lastProbe = now
-                            fails = 0
+                            wasConnected = true; baseRx = rx; baseTx = tx; lastRx = rx; lastTx = tx; lastT = now; lastProbe = now; fails = 0
                         } else if (supported && now > lastT) {
                             val dt = (now - lastT) / 1000.0
                             down = ((rx - lastRx) / dt).toLong().coerceAtLeast(0L)
@@ -579,116 +516,58 @@ class SufferVpnService : VpnService() {
                             VpnState.rxTotal = (rx - baseRx).coerceAtLeast(0L)
                             VpnState.txTotal = (tx - baseTx).coerceAtLeast(0L)
                         }
-
-                        // 2 saatlik oturum süresi (uygulama kapalı olsa da burada dolar)
                         val end = prefs.getLong("session_end", 0L)
                         if (end > 0L && now >= end) {
                             prefs.edit().remove("session_end").putBoolean("session_expired", true).apply()
-                            cleanup()
-                            stopSelf()
-                            break
+                            cleanup(); stopSelf(); break
                         }
-
                         if (end > 0L) remainText = fmtClock((end - now) / 1000L)
 
-                        // Tünel gecikmesini gerçek istekle yenile
                         if (now - lastProbe >= 15000L && !probing) {
-                            probing = true
-                            lastProbe = now
+                            probing = true; lastProbe = now
                             thread {
                                 try {
                                     val ms = httpViaProxy(PROBE_URLS[0])
                                     if (VpnState.status == VpnState.CONNECTED) {
-                                        if (ms >= 0) {
-                                            fails = 0
-                                            VpnState.delayMs = ms
-                                        } else {
-                                            fails++
-                                            if (fails >= 2) VpnState.delayMs = -2
-                                        }
+                                        if (ms >= 0) { fails = 0; VpnState.delayMs = ms }
+                                        else { fails++; if (fails >= 2) VpnState.delayMs = -2 }
                                     }
-                                } finally {
-                                    probing = false
-                                }
+                                } finally { probing = false }
                             }
                         }
                     }
-
-                    VpnState.rxBps = down
-                    VpnState.txBps = up
-
+                    VpnState.rxBps = down; VpnState.txBps = up
                     val tm = prefs.getString("lang", "tr") == "tm"
-                    val stateText = when (VpnState.status) {
-                        VpnState.CONNECTED -> if (tm) "Birikdi" else "Bağlandı"
-                        else -> if (tm) "Birigýär" else "Bağlanılıyor"
-                    }
+                    val stateText = when (VpnState.status) { VpnState.CONNECTED -> if (tm) "Birikdi" else "Bağlandı"; else -> if (tm) "Birigýär" else "Bağlanılıyor" }
                     val head = (if (tm) "Birikme: " else "Bağlantı: ") + stateText
-                    val big: String
-                    val small: String
+                    val big: String; val small: String
                     if (connected && supported) {
                         big = head + "\n↓ " + fmtSpeed(down) + "\n↑ " + fmtSpeed(up) + "\n\n" +
                             (if (remainText.isNotEmpty()) (if (tm) "Galan wagt: " else "Kalan süre: ") + remainText + "\n" else "") +
                             (if (tm) "Jemi ýüklenen: " else "Toplam indirilen: ") + fmtBytes(VpnState.rxTotal) + "\n" +
                             (if (tm) "Jemi ugradylan: " else "Toplam yüklenen: ") + fmtBytes(VpnState.txTotal)
                         small = stateText + "  ↓ " + fmtSpeed(down) + "  ↑ " + fmtSpeed(up)
-                    } else if (connected) {
-                        big = head + "\n" + (if (tm) "Tizligi ölçüp bolmaýar" else "Hız ölçülemiyor")
-                        small = stateText
-                    } else {
-                        big = head
-                        small = stateText
-                    }
-                    val n = builder()
-                        .setContentTitle("SUFFER SHADOW VPN")
-                        .setContentText(small)
-                        .setStyle(Notification.BigTextStyle().bigText(big))
-                        .setSmallIcon(android.R.drawable.ic_lock_lock)
-                        .setContentIntent(openAppIntent())
-                        .setOngoing(true)
-                        .setOnlyAlertOnce(true)
-                        .setShowWhen(false)
-                        .build()
-                    synchronized(notifLock) {
-                        if (tickerRunning) nm.notify(NOTIF_ID, n)
-                    }
-                } catch (e: Exception) {
-                }
-                try {
-                    Thread.sleep(1000L)
-                } catch (e: Exception) {
-                }
+                    } else if (connected) { big = head + "\n" + (if (tm) "Tizligi ölçüp bolmaýar" else "Hız ölçülemiyor"); small = stateText }
+                    else { big = head; small = stateText }
+                    
+                    val n = builder().setContentTitle("SUFFER SHADOW VPN").setContentText(small).setStyle(Notification.BigTextStyle().bigText(big))
+                        .setSmallIcon(android.R.drawable.ic_lock_lock).setContentIntent(openAppIntent()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build()
+                    synchronized(notifLock) { if (tickerRunning) nm.notify(NOTIF_ID, n) }
+                } catch (e: Exception) { }
+                try { Thread.sleep(1000L) } catch (e: Exception) { }
             }
         }
     }
 
-    override fun onRevoke() {
-        cleanup()
-        stopSelf()
-        super.onRevoke()
-    }
-
-    override fun onDestroy() {
-        cleanup()
-        super.onDestroy()
-    }
+    override fun onRevoke() { cleanup(); stopSelf(); super.onRevoke() }
+    override fun onDestroy() { cleanup(); super.onDestroy() }
 
     companion object {
         const val ACTION_STOP = "com.suffershadow.vpn.STOP"
         const val EXTRA_LINK = "link"
         const val CHANNEL_ID = "suffer_vpn"
         const val NOTIF_ID = 1
-
-        /**
-         * Tünel doğrulama adresleri. HTTPS kullanılır: targetSdk 33'te HttpURLConnection düz HTTP isteğini
-         * (cleartext) varsayılan olarak reddeder; eski http:// adresleri bu yüzden her seferinde -1 döndürüp
-         * "Bağlanılamadı" hatasına yol açabiliyordu.
-         */
-        val PROBE_URLS = listOf(
-            "https://www.gstatic.com/generate_204",
-            "https://cp.cloudflare.com/generate_204",
-            "https://www.google.com/generate_204",
-            "https://1.1.1.1/cdn-cgi/trace"
-        )
+        val PROBE_URLS = listOf("https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204", "https://www.google.com/generate_204", "https://1.1.1.1/cdn-cgi/trace")
     }
 }
 
@@ -708,9 +587,7 @@ fun stopVpnService(context: Context) {
 @Composable
 fun rememberVpnToggle(getServer: () -> Server?): () -> Unit {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { r ->
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) startVpnService(context, getServer())
     }
     return {
