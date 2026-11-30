@@ -30,7 +30,7 @@ object UserManager {
             conn.connectTimeout = 5000
             conn.readTimeout = 5000
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
 
             val responseCode = conn.responseCode
             if (responseCode in 200..299) {
@@ -64,7 +64,7 @@ object UserManager {
             conn.readTimeout = 5000
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
             conn.setRequestProperty("Prefer", "return=minimal")
 
             val os = OutputStreamWriter(conn.outputStream)
@@ -92,7 +92,7 @@ object UserManager {
             conn.connectTimeout = 5000
             conn.readTimeout = 5000
             conn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
+            conn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
 
             val responseCode = conn.responseCode
             if (responseCode in 200..299) {
@@ -111,7 +111,13 @@ object UserManager {
                     return@withContext Pair(false, "Hesabınız askıya alınmış.")
                 }
 
+                // 1 NUMARA = 1 TELEFON KURALI (EĞER CİHAZ ID FARKLIYSA GİRİŞİ REDDET)
                 if (currentDeviceId.isNotEmpty() && currentDeviceId != deviceId) {
+                    return@withContext Pair(false, "Bu hesap başka bir telefonda kayıtlı. Lütfen o telefondan giriş yapın.")
+                }
+                
+                // Eğer cihaz ID boşsa (eski kayıtlı kullanıcılar için), bu telefonun ID'sini kaydet
+                if (currentDeviceId.isEmpty()) {
                     val updateUrl = URL("$SUPABASE_URL/rest/v1/users?phone_id=eq.$phoneId")
                     val updateConn = updateUrl.openConnection() as HttpURLConnection
                     updateConn.requestMethod = "PATCH"
@@ -120,15 +126,13 @@ object UserManager {
                     updateConn.readTimeout = 5000
                     updateConn.setRequestProperty("Content-Type", "application/json")
                     updateConn.setRequestProperty("apikey", SUPABASE_ANON_KEY)
-                    updateConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN) // EKLENDİ
+                    updateConn.setRequestProperty("X-VPS-Auth", VPS_AUTH_TOKEN)
                     
                     val updateJson = JSONObject().put("device_id", deviceId)
                     val os = OutputStreamWriter(updateConn.outputStream)
                     os.write(updateJson.toString())
                     os.flush()
                     os.close()
-                    
-                    return@withContext Pair(true, "Giriş başarılı. (Eski cihazın bağlantısı kesildi)")
                 }
                 
                 return@withContext Pair(true, "Giriş başarılı")
