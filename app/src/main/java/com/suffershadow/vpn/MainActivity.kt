@@ -401,12 +401,12 @@ fun fetchRemoteServers(category: String, context: Context, onResult: (List<Serve
                 }
             } else {
                 Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(context as Context, "Sunucu Hatası: ${conn.responseCode}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context.applicationContext, "Sunucu Hatası: ${conn.responseCode}", Toast.LENGTH_LONG).show()
                 }
             }
         } catch (e: Exception) { 
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(context as Context, "Bağlantı Hatası: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context.applicationContext, "Bağlantı Hatası: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
         Handler(Looper.getMainLooper()).post { onResult(list) }
@@ -676,7 +676,7 @@ val onSelect: (Int) -> Unit = { index ->
     
     val isLoggedIn = prefs.getBoolean("is_logged_in", false)
     if (!isLoggedIn) {
-        android.widget.Toast.makeText(context as Context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
+        Toast.makeText(context.applicationContext, "Lütfen önce giriş yapın!", Toast.LENGTH_SHORT).show()
         tab = 2 
         showServers = false
         feedback(FeedbackType.ERROR)
@@ -766,10 +766,10 @@ val switchToServer: (Server) -> Unit = { target ->
             gameScope.launch {
                 delay(15000L)
                 if (VpnState.status != VpnState.CONNECTED) {
-                    android.widget.Toast.makeText(
-                        context as Context,
+                    Toast.makeText(
+                        context.applicationContext,
                         if (lang == "tm") "Ätiýaçlyk serwere geçip bolmady. Gaýtadan birikmegi synanyşyň." else "Yedek sunucuya geçilemedi. Tekrar bağlanmayı dene.",
-                        android.widget.Toast.LENGTH_LONG
+                        Toast.LENGTH_LONG
                     ).show()
                 }
             }
@@ -901,14 +901,14 @@ Scaffold(
                     } else {
                         val isLoggedIn = prefs.getBoolean("is_logged_in", false)
                         if (!isLoggedIn) {
-                            android.widget.Toast.makeText(context as Context, "Lütfen önce giriş yapın!", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context.applicationContext, "Lütfen önce giriş yapın!", Toast.LENGTH_SHORT).show()
                             tab = 2
                             feedback(FeedbackType.ERROR)
                         } else if (!isVipUser) {
                             feedback(FeedbackType.ERROR)
                             showVipScreen = true
                         } else if (current == null) {
-                            android.widget.Toast.makeText(context as Context, "Lütfen bir sunucu seçin!", android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context.applicationContext, "Lütfen bir sunucu seçin!", Toast.LENGTH_SHORT).show()
                             showServers = true
                         } else {
                             feedback(FeedbackType.CONNECT)
@@ -984,7 +984,7 @@ Scaffold(
                         gameState.abAfter = null
                         gameState.ranking = emptyList()
                         gameState.backup = null
-                        android.widget.Toast.makeText(context as Context, if (lang == "tm") "Ölçeg taryhy arassalandy" else "Ölçüm geçmişi temizlendi", android.widget.Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context.applicationContext, if (lang == "tm") "Ölçeg taryhy arassalandy" else "Ölçüm geçmişi temizlendi", Toast.LENGTH_SHORT).show()
                     },
                     prefs = prefs,
                     feedback = feedback,
@@ -1832,7 +1832,7 @@ private fun AuthDialog(
                                     } else {
                                         errorMsg = msg
                                         isLoading = false
-                                        android.widget.Toast.makeText(context as Context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context.applicationContext, msg, Toast.LENGTH_LONG).show()
                                     }
                                 }
                             } else {
@@ -1842,13 +1842,13 @@ private fun AuthDialog(
                                 } else {
                                     errorMsg = msg
                                     isLoading = false
-                                    android.widget.Toast.makeText(context as Context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context.applicationContext, msg, Toast.LENGTH_LONG).show()
                                 }
                             }
                         } catch (e: Exception) {
                             errorMsg = "Bağlantı Hatası: ${e.message}"
                             isLoading = false
-                            android.widget.Toast.makeText(context as Context, errorMsg, android.widget.Toast.LENGTH_LONG).show()
+                            Toast.makeText(context.applicationContext, errorMsg, Toast.LENGTH_LONG).show()
                         }
                     }
                 },
