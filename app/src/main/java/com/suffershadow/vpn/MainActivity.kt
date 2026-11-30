@@ -97,7 +97,6 @@ internal val RedSoft = Color(0xFFFF4658)
 internal val TextMuted = Color(0xFFA0A6B4)
 internal val BorderPurple = Color(0xFF9F1227)
 
-// DOMAIN YERİNE IP ADRESİ (Türkmenistan ISP engellemelerine karşı)
 private const val SUPABASE_URL = "http://46.8.225.27:8080"
 private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
 private const val VPS_AUTH_TOKEN = "suffer_shadow_gizli_anahtar_123"
@@ -439,9 +438,10 @@ private fun serverStatus(p: Int?, real: Boolean, lang: String): Pair<String, Col
     }
 }
 
+// VIP TARİH FORMATI DÜZELTİLDİ (PYTHON İÇİN)
 private fun calculateDaysLeft(endDateStr: String): Int {
     return try {
-        val cleanStr = endDateStr.replace("Z", "").substringBefore(".")
+        val cleanStr = endDateStr.replace("Z", "").substringBefore(".").replace(" ", "T")
         val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
         sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
         val endDate = sdf.parse(cleanStr)
@@ -508,10 +508,10 @@ fun AppRoot() {
     var showVipScreen by remember { mutableStateOf(false) }
     var showVpnAnim by remember { mutableStateOf(false) }
     
-    // VIP DURUMU (isVipUser tamamen kaldırıldı, sadece kalan güne bakıyoruz)
+    // VIP DERLEME HATASI DÜZELTİLDİ (mutableStateOf EKLENDİ)
     var vipDaysLeft by remember { 
         val endStr = prefs.getString("vip_end_date", null)
-        if (endStr != null) calculateDaysLeft(endStr) else 0
+        mutableStateOf(if (endStr != null) calculateDaysLeft(endStr) else 0)
     }
     val scope = rememberCoroutineScope()
 
@@ -551,23 +551,22 @@ fun AppRoot() {
     val builtInSocial = remember { mutableStateListOf<Server>() }
     val builtInPubg = remember { mutableStateListOf<Server>() }
     val loadRemoteData = {
-    fetchRemoteServers("social", context) { fetched ->
-        builtInSocial.clear()
-        builtInSocial.addAll(fetched)
+        fetchRemoteServers("social", context) { fetched ->
+            builtInSocial.clear()
+            builtInSocial.addAll(fetched)
+        }
+        fetchRemoteServers("pubg", context) { fetched ->
+            builtInPubg.clear()
+            builtInPubg.addAll(fetched)
+        }
     }
-    fetchRemoteServers("pubg", context) { fetched ->
-        builtInPubg.clear()
-        builtInPubg.addAll(fetched)
-    }
-}
 
-LaunchedEffect(Unit) { loadRemoteData() }
-val pings = remember { mutableStateMapOf<String, Int>() }
-var selected by remember { mutableStateOf(prefs.getInt("sel", 0)) }
-var tab by remember { mutableStateOf(0) }
-var showServers by remember { mutableStateOf(false) }
-
-LaunchedEffect(NavRequest.seq) {
+    LaunchedEffect(Unit) { loadRemoteData() }
+    val pings = remember { mutableStateMapOf<String, Int>() }
+    var selected by remember { mutableStateOf(prefs.getInt("sel", 0)) }
+    var tab by remember { mutableStateOf(0) }
+    var showServers by remember { mutableStateOf(false) }
+    LaunchedEffect(NavRequest.seq) {
     if (NavRequest.seq > 0) {
         tab = NavRequest.tab
         showServers = NavRequest.servers
@@ -690,7 +689,7 @@ val onSelect: (Int) -> Unit = { index ->
         tab = 2 
         showServers = false
         feedback(FeedbackType.ERROR)
-    } else if (vipDaysLeft <= 0) { // VIP KONTROLÜ GÜNCELLENDİ
+    } else if (vipDaysLeft <= 0) {
         feedback(FeedbackType.ERROR)
         showServers = false
         showVipScreen = true
@@ -728,7 +727,6 @@ val onDelete: (Int) -> Unit = { index ->
         save()
     }
 }
-
 val onAdd: () -> Unit = {
     feedback(FeedbackType.TAP)
     var added = 0
@@ -818,7 +816,6 @@ if (showVipScreen) {
     VipScreen(
         prefs = prefs,
         onVipActivated = {
-            // isVipUser = true SİLİNDİ (Çünkü artık kullanmıyoruz)
             prefs.edit().putBoolean("is_vip", true).apply() 
             val localEnd = prefs.getString("vip_end_date", null)
             if (localEnd != null) vipDaysLeft = calculateDaysLeft(localEnd)
@@ -899,78 +896,78 @@ Scaffold(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(ShadowBgTop, ShadowBgDark, ShadowBgDark)))
     ) {
-        when {
-            tab == 0 && !showServers -> HomeTab(
-                lang = lang,
-                current = current,
-                ping = current?.let { pings[it.link] },
-                timeLeft = vpnTimeLeft,
-                everConnected = sessionWasConnected,
-                onToggle = {
-                    if (VpnState.status == VpnState.CONNECTED || VpnState.status == VpnState.CONNECTING) {
-                        feedback(FeedbackType.DISCONNECT)
-                        stopVpnService(context)
-                    } else {
-                        val isLoggedIn = prefs.getBoolean("is_logged_in", false)
-                        if (!isLoggedIn) {
-                            Toast.makeText(context, "Lütfen önce giriş yapın!", Toast.LENGTH_SHORT).show()
-                            tab = 2
-                            feedback(FeedbackType.ERROR)
-                        } else if (vipDaysLeft <= 0) { // VIP KONTROLÜ GÜNCELLENDİ
-                            feedback(FeedbackType.ERROR)
-                            showVipScreen = true
-                        } else if (current == null) {
-                            Toast.makeText(context, "Lütfen bir sunucu seçin!", Toast.LENGTH_SHORT).show()
-                            showServers = true
+                    when {
+                tab == 0 && !showServers -> HomeTab(
+                    lang = lang,
+                    current = current,
+                    ping = current?.let { pings[it.link] },
+                    timeLeft = vpnTimeLeft,
+                    everConnected = sessionWasConnected,
+                    onToggle = {
+                        if (VpnState.status == VpnState.CONNECTED || VpnState.status == VpnState.CONNECTING) {
+                            feedback(FeedbackType.DISCONNECT)
+                            stopVpnService(context)
                         } else {
-                            feedback(FeedbackType.CONNECT)
-                            showVpnAnim = true
-                            toggleVpn()
-                        }
-                    }
-                },
-                onOpenServers = { feedback(FeedbackType.TAP); showServers = true }
-            )
-            
-            tab == 0 && showServers -> ServersTab(
-                lang = lang,
-                customServers = servers,
-                builtInSocial = builtInSocial,
-                builtInPubg = builtInPubg,
-                pings = pings,
-                selected = selectedIndex,
-                onSelect = onSelect,
-                onDelete = onDelete,
-                onUpdate = {
-                    feedback(FeedbackType.TAP)
-                    loadRemoteData()
-                },
-                onTest = {
-                    feedback(FeedbackType.TAP)
-                    (servers + builtInSocial + builtInPubg).forEach { measure(it) }
-                },
-                onBack = { feedback(FeedbackType.TAP); showServers = false },
-                onAddSubscription = { subUrl ->
-                    feedback(FeedbackType.CONNECT)
-                    fetchSubscriptionServers(subUrl) { fetchedList ->
-                        if (fetchedList.isNotEmpty()) {
-                            fetchedList.forEach { srv ->
-                                if (servers.none { it.link == srv.link }) {
-                                    servers.add(srv)
-                                    measure(srv)
-                                }
+                            val isLoggedIn = prefs.getBoolean("is_logged_in", false)
+                            if (!isLoggedIn) {
+                                Toast.makeText(context, "Lütfen önce giriş yapın!", Toast.LENGTH_SHORT).show()
+                                tab = 2
+                                feedback(FeedbackType.ERROR)
+                            } else if (vipDaysLeft <= 0) {
+                                feedback(FeedbackType.ERROR)
+                                showVipScreen = true
+                            } else if (current == null) {
+                                Toast.makeText(context, "Lütfen bir sunucu seçin!", Toast.LENGTH_SHORT).show()
+                                showServers = true
+                            } else {
+                                feedback(FeedbackType.CONNECT)
+                                showVpnAnim = true
+                                toggleVpn()
                             }
-                            save()
-                            message = if (lang == "tm") "${fetchedList.size} serwer goşuldy" else "${fetchedList.size} sunucu eklendi"
-                        } else {
-                            message = if (lang == "tm") "Abonelikden serwer tapylmady" else "Abonelikten sunucu okunamadı."
+                        }
+                    },
+                    onOpenServers = { feedback(FeedbackType.TAP); showServers = true }
+                )
+                
+                tab == 0 && showServers -> ServersTab(
+                    lang = lang,
+                    customServers = servers,
+                    builtInSocial = builtInSocial,
+                    builtInPubg = builtInPubg,
+                    pings = pings,
+                    selected = selectedIndex,
+                    onSelect = onSelect,
+                    onDelete = onDelete,
+                    onUpdate = {
+                        feedback(FeedbackType.TAP)
+                        loadRemoteData()
+                    },
+                    onTest = {
+                        feedback(FeedbackType.TAP)
+                        (servers + builtInSocial + builtInPubg).forEach { measure(it) }
+                    },
+                    onBack = { feedback(FeedbackType.TAP); showServers = false },
+                    onAddSubscription = { subUrl ->
+                        feedback(FeedbackType.CONNECT)
+                        fetchSubscriptionServers(subUrl) { fetchedList ->
+                            if (fetchedList.isNotEmpty()) {
+                                fetchedList.forEach { srv ->
+                                    if (servers.none { it.link == srv.link }) {
+                                        servers.add(srv)
+                                        measure(srv)
+                                    }
+                                }
+                                save()
+                                message = if (lang == "tm") "${fetchedList.size} serwer goşuldy" else "${fetchedList.size} sunucu eklendi"
+                            } else {
+                                message = if (lang == "tm") "Abonelikden serwer tapylmady" else "Abonelikten sunucu okunamadı."
+                            }
                         }
                     }
-                }
-            )
+                )
 
-            tab == 1 -> GameToolsTab(
-                                    lang = lang,
+                tab == 1 -> GameToolsTab(
+                    lang = lang,
                     state = gameState,
                     current = current,
                     allServers = allServers,
@@ -1082,8 +1079,7 @@ private fun HomeTab(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
         Box(
             modifier = Modifier
@@ -1273,167 +1269,166 @@ private fun ServersTab(
         else -> builtInPubg
     }
     val allServers = remember(customServers, builtInSocial, builtInPubg) { customServers + builtInSocial + builtInPubg }
-
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), 
-            verticalAlignment = Alignment.CenterVertically
+    
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), 
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(ShadowCardBg)
+                .border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp))
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ShadowCardBg)
-                    .border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp))
-                    .clickable { onBack() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("‹", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            }
-            
-            Spacer(modifier = Modifier.weight(1f))
-            Text(if (tm) "Serwerler" else "Sunucular", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Spacer(modifier = Modifier.weight(1f))
-            
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp)).clickable { onUpdate() },
-                        contentAlignment = Alignment.Center
-                    ) { Text("🔄", fontSize = 20.sp) }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Güncelle", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp)).clickable { onTest() },
-                        contentAlignment = Alignment.Center
-                    ) { Text("⚡", fontSize = 20.sp) }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("Test Et", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-        }
-                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val isMainTab0 = mainTab == 0
-            Box(
-                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (isMainTab0) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
-                    .border(1.dp, if (isMainTab0) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
-                    .clickable { mainTab = 0 },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Otomatik", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-            val isMainTab1 = mainTab == 1
-            Box(
-                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (isMainTab1) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
-                    .border(1.dp, if (isMainTab1) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
-                    .clickable { mainTab = 1 },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Özel", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
+            Text("‹", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         
-        if (mainTab == 0) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val isCat0 = categoryTab == 0
+        Spacer(modifier = Modifier.weight(1f))
+        Text(if (tm) "Serwerler" else "Sunucular", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Spacer(modifier = Modifier.weight(1f))
+        
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (isCat0) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
-                        .border(1.dp, if (isCat0) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
-                        .clickable { categoryTab = 0 },
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp)).clickable { onUpdate() },
                     contentAlignment = Alignment.Center
-                ) {
-                    Text("Sosyal Medya", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-                val isCat1 = categoryTab == 1
+                ) { Text("🔄", fontSize = 20.sp) }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Güncelle", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (isCat1) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
-                        .border(1.dp, if (isCat1) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
-                        .clickable { categoryTab = 1 },
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp)).clickable { onTest() },
                     contentAlignment = Alignment.Center
-                ) {
-                    Text("PUBG", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
+                ) { Text("⚡", fontSize = 20.sp) }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Test Et", color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
             }
         }
-
-        if (mainTab == 1) {
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
-                    .background(ShadowCardBg).border(1.dp, ShadowRedNeon, RoundedCornerShape(12.dp))
-                    .clickable { showSubDialog = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Abonelik Linki Ekle", color = ShadowRedNeon, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-            Spacer(Modifier.height(8.dp))
+    }
+    
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val isMainTab0 = mainTab == 0
+        Box(
+            modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (isMainTab0) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
+                .border(1.dp, if (isMainTab0) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
+                .clickable { mainTab = 0 },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Otomatik", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
-
-        if (currentList.isEmpty()) {
+        val isMainTab1 = mainTab == 1
+        Box(
+            modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (isMainTab1) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
+                .border(1.dp, if (isMainTab1) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
+                .clickable { mainTab = 1 },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Özel", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+    }
+    
+    if (mainTab == 0) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val isCat0 = categoryTab == 0
             Box(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF2A0000), RoundedCornerShape(16.dp)).padding(30.dp),
+                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (isCat0) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
+                    .border(1.dp, if (isCat0) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
+                    .clickable { categoryTab = 0 },
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("○", color = ShadowRedNeon, fontSize = 34.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(if (tm) "Serwer ýok" else "Henüz sunucu yok", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        if (mainTab == 0) (if(tm) "Uzakdan kodlar ýüklenýär..." else "Uzaktan sunucular yükleniyor veya henüz eklenmedi.")
-                        else (if (tm) "Ýokardan abonelik goşuň." else "Yukarıdan abonelik linki ekleyin."), 
-                        color = TextMuted, fontSize = 13.sp, textAlign = TextAlign.Center
-                    )
-                }
+                Text("Sosyal Medya", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-                itemsIndexed(currentList) { index, server ->
-                    val globalIndex = allServers.indexOfFirst { it.link == server.link }
-                    val isSelected = globalIndex == selected
-                    val pingValue = pings[server.link]
-                    
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(84.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSelected) Color(0xFF1A0505) else ShadowCardBg)
-                            .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                brush = if (isSelected) Brush.linearGradient(listOf(ShadowRedNeon, Color(0xFF9C1027))) else Brush.linearGradient(listOf(Color(0xFF333333), Color(0xFF111111))),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable { onSelect(globalIndex) }
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier.width(56.dp).height(40.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF222222)),
-                            contentAlignment = Alignment.Center
-                        ) { Text("🌐", fontSize = 20.sp) }
+            val isCat1 = categoryTab == 1
+            Box(
+                modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (isCat1) Brush.horizontalGradient(listOf(Color(0xFF9C1027), ShadowRedNeon)) else Brush.linearGradient(listOf(ShadowCardBg, ShadowCardBg)))
+                    .border(1.dp, if (isCat1) ShadowRedNeon else Color(0xFF333333), RoundedCornerShape(12.dp))
+                    .clickable { categoryTab = 1 },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("PUBG", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+        }
+    }
 
-                        Spacer(modifier = Modifier.width(16.dp))
+    if (mainTab == 1) {
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
+                .background(ShadowCardBg).border(1.dp, ShadowRedNeon, RoundedCornerShape(12.dp))
+                .clickable { showSubDialog = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Abonelik Linki Ekle", color = ShadowRedNeon, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(server.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(protocolName(server), color = ShadowRedNeon, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text("  •  ", color = TextMuted, fontSize = 12.sp)
-                                val status = serverStatus(pingValue, isSelected && connected, lang)
-                                Text(status.first, color = status.second, fontSize = 12.sp)
-                            }
+    if (currentList.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF2A0000), RoundedCornerShape(16.dp)).padding(30.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("○", color = ShadowRedNeon, fontSize = 34.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(if (tm) "Serwer ýok" else "Henüz sunucu yok", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    if (mainTab == 0) (if(tm) "Uzakdan kodlar ýüklenýär..." else "Uzaktan sunucular yükleniyor veya henüz eklenmedi.")
+                    else (if (tm) "Ýokardan abonelik goşuň." else "Yukarıdan abonelik linki ekleyin."), 
+                    color = TextMuted, fontSize = 13.sp, textAlign = TextAlign.Center
+                )
+            }
+        }
+    } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+            itemsIndexed(currentList) { index, server ->
+                val globalIndex = allServers.indexOfFirst { it.link == server.link }
+                val isSelected = globalIndex == selected
+                val pingValue = pings[server.link]
+                
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(84.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isSelected) Color(0xFF1A0505) else ShadowCardBg)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            brush = if (isSelected) Brush.linearGradient(listOf(ShadowRedNeon, Color(0xFF9C1027))) else Brush.linearGradient(listOf(Color(0xFF333333), Color(0xFF111111))),
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable { onSelect(globalIndex) }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier.width(56.dp).height(40.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF222222)),
+                        contentAlignment = Alignment.Center
+                    ) { Text("🌐", fontSize = 20.sp) }
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(server.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(protocolName(server), color = ShadowRedNeon, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("  •  ", color = TextMuted, fontSize = 12.sp)
+                            val status = serverStatus(pingValue, isSelected && connected, lang)
+                            Text(status.first, color = status.second, fontSize = 12.sp)
                         }
-
-                        Column(horizontalAlignment = Alignment.End) {
+                    }
+                                            Column(horizontalAlignment = Alignment.End) {
                             if (!server.isBuiltIn) {
                                 Box(
                                     modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFFFF4658).copy(alpha = 0.2f)).clickable { onDelete(customServers.indexOf(server)) },
@@ -1489,7 +1484,6 @@ private fun ProfileTab(prefs: android.content.SharedPreferences, feedback: (Feed
     var showAuthDialog by remember { mutableStateOf(false) }
     var isRegisterMode by remember { mutableStateOf(false) }
 
-    // --- UYGULAMA İÇİ GÜNCELLEME SİSTEMİ ---
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var updateUrl by remember { mutableStateOf<String?>(null) }
@@ -1509,7 +1503,7 @@ private fun ProfileTab(prefs: android.content.SharedPreferences, feedback: (Feed
                     val json = JSONObject(response)
                     val tagName = json.optString("tag_name", "v1.0") 
                     val latestVersion = tagName.replace("v", "").trim()
-                    val currentVersion = "1.0" // Uygulamanın mevcut sürümü
+                    val currentVersion = "1.0"
                     
                     withContext(Dispatchers.Main) {
                         if (latestVersion != currentVersion) {
@@ -1534,7 +1528,6 @@ private fun ProfileTab(prefs: android.content.SharedPreferences, feedback: (Feed
             }
         }
     }
-    // --- GÜNCELLEME SİSTEMİ SONU ---
 
     if (!isLoggedIn) {
         Column(
@@ -1576,7 +1569,6 @@ private fun ProfileTab(prefs: android.content.SharedPreferences, feedback: (Feed
             Spacer(modifier = Modifier.height(4.dp))
             Text("ID: $phoneId", color = ShadowRedNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             
-            // VIP SÜRESİ GÖSTERGESİ (PROFİLE TAŞINDI)
             if (vipDaysLeft > 0) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
@@ -1590,7 +1582,7 @@ private fun ProfileTab(prefs: android.content.SharedPreferences, feedback: (Feed
             }
             
             Spacer(modifier = Modifier.height(24.dp))
-                        Box(
+            Box(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF2A0000), RoundedCornerShape(16.dp)).padding(16.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1620,9 +1612,7 @@ private fun ProfileTab(prefs: android.content.SharedPreferences, feedback: (Feed
             }
             
             Spacer(modifier = Modifier.height(30.dp))
-
-            // GÜNCELLEME BUTONU
-            if (updateUrl != null) {
+                        if (updateUrl != null) {
                 Box(
                     modifier = Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(12.dp))
                         .background(Brush.horizontalGradient(listOf(Color(0xFF20E28B), Color(0xFF00994C))))
@@ -1830,6 +1820,7 @@ private fun AuthDialog(
         }
     )
 }
+
 @Composable
 internal fun SectionHeading(number: String, title: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 9.dp)) {
@@ -2114,7 +2105,6 @@ private fun GameToolsTab(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-        // Üst Başlık ve Dil Seçimi
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(
@@ -2132,7 +2122,6 @@ private fun GameToolsTab(
                 )
             }
             
-            // DİL SEÇİM BUTONLARI (TR / TM)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     modifier = Modifier
@@ -2160,8 +2149,6 @@ private fun GameToolsTab(
         }
         
         Spacer(Modifier.height(24.dp))
-
-        // VİP BİLGİSİ BURADAN SİLİNDİ (PROFİLE TAŞINDI)
 
         Spacer(Modifier.height(16.dp))
 
@@ -2222,7 +2209,6 @@ private fun GameToolsTab(
         
         Spacer(modifier = Modifier.height(16.dp))
 
-        // SADECE PUBG İÇİN VPN BUTONU
         Box(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(ShadowCardBg).border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp)).padding(16.dp)
