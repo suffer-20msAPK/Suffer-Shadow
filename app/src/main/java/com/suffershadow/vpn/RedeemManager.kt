@@ -16,7 +16,7 @@ import java.util.TimeZone
 import java.util.UUID
 
 object RedeemManager {
-    private const val SUPABASE_URL = "http://suffer-api.inteltm.ru/127.0.0.1:8080"
+    private const val SUPABASE_URL = "http://suffer-api.inteltm.ru:8080"
     private const val SUPABASE_ANON_KEY = "sb_publishable_U8scDtQmhf830Pb5r65jxw_paP_dRRa"
     private const val VPS_AUTH_TOKEN = "suffer_shadow_gizli_anahtar_123"
     
