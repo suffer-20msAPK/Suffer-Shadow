@@ -138,11 +138,16 @@ object RedeemManager {
             
             val vipJson = JSONObject().put("vip_end_date", endDateStr)
             val vos = OutputStreamWriter(vipConn.outputStream)
-            vos.write(vipJson.toString())
-            vos.flush()
-            vos.close()
-                
-            return@withContext Pair(true, "$days Günlük VIP Başarıyla Aktif Edildi!")
+vos.write(vipJson.toString())
+vos.flush()
+vos.close()
+
+// SUNUCUDAN GELEN CEVABI KONTROL ET
+if (vipConn.responseCode !in 200..299) {
+    return@withContext Pair(false, "VIP sunucuya kaydedilemedi. Hata: ${vipConn.responseCode}")
+}
+    
+return@withContext Pair(true, "$days Günlük VIP Başarıyla Aktif Edildi!")
             
         } catch (e: Exception) {
             return@withContext Pair(false, "Bağlantı hatası: ${e.message}")
