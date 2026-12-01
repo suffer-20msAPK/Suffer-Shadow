@@ -46,7 +46,7 @@ fun VpnConnectionAnimation(
     state: VpnAnimationState,
     serverName: String,
     onCancel: () -> Unit,
-    onBackToMenu: () -> Unit,
+    onBackToMenu: () -> Unit, // <-- YENİ EKLENDİ
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -244,30 +244,30 @@ fun VpnConnectionAnimation(
             Spacer(Modifier.height(30.dp))
 
             if (state == VpnAnimationState.CONNECTING ||
-    state == VpnAnimationState.CONNECTED ||
-    state == VpnAnimationState.FAILED
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Sadece menüye döner, VPN'i kapatmaz
-        OutlinedButton(
-            onClick = onBackToMenu,
-            border = BorderStroke(1.dp, Color.Gray),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Text("‹ GERİ DÖN")
-        }
-        
-        // VPN'i kapatır
-        OutlinedButton(
-            onClick = onCancel,
-            border = BorderStroke(1.dp, activeColor.copy(alpha = 0.7f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Text(if (success) "BAĞLANTIYI KAPAT" else "İPTAL ET")
-        }
-    }
+                state == VpnAnimationState.CONNECTED ||
+                state == VpnAnimationState.FAILED
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Sadece menüye döner, VPN'i kapatmaz
+                    OutlinedButton(
+                        onClick = onBackToMenu, // <-- BURAYI KULLANIYORUZ
+                        border = BorderStroke(1.dp, Color.Gray),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("‹ GERİ DÖN")
+                    }
+                    
+                    // VPN'i kapatır
+                    OutlinedButton(
+                        onClick = onCancel,
+                        border = BorderStroke(1.dp, activeColor.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (success) "BAĞLANTIYI KAPAT" else "İPTAL ET")
+                    }
+                }
             }
 
             Spacer(Modifier.height(25.dp))
