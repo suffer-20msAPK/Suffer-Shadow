@@ -413,7 +413,6 @@ fun fetchRemoteServers(category: String, context: Context, onResult: (List<Serve
         Handler(Looper.getMainLooper()).post { onResult(list) }
     }
 }
-
 private fun protocolName(server: Server): String = when {
     server.link.startsWith("vless://", true) -> "VLESS"
     server.link.startsWith("ss://", true) -> "Shadowsocks"
@@ -438,6 +437,7 @@ private fun serverStatus(p: Int?, real: Boolean, lang: String): Pair<String, Col
     }
 }
 
+// VIP TARİH FORMATI DÜZELTİLDİ (PYTHON İÇİN)
 private fun calculateDaysLeft(endDateStr: String): Int {
     return try {
         val cleanStr = endDateStr.replace("Z", "").substringBefore(".").replace(" ", "T")
@@ -617,53 +617,53 @@ fun AppRoot() {
     val connect = rememberVpnConnect()
     val allServers = servers + builtInSocial + builtInPubg
     val toggleVpn = rememberVpnToggle { allServers.getOrNull(selected.coerceIn(0, (allServers.size - 1).coerceAtLeast(0))) }
-
     val save: () -> Unit = {
-        prefs.edit()
-            .putString("links", servers.joinToString("\n") { it.link })
-            .putInt("sel", selected)
-            .apply()
-    }
+    prefs.edit()
+        .putString("links", servers.joinToString("\n") { it.link })
+        .putInt("sel", selected)
+        .apply()
+}
 
-    val measure: (Server) -> Unit = { server ->
-        pings[server.link] = -2
-        thread {
-            val result = pingServer(server)
-            Handler(Looper.getMainLooper()).post { pings[server.link] = result }
+val measure: (Server) -> Unit = { server ->
+    pings[server.link] = -2
+    thread {
+        val result = pingServer(server)
+        Handler(Looper.getMainLooper()).post { pings[server.link] = result }
+    }
+}
+
+LaunchedEffect(servers) { servers.forEach { measure(it) } }
+
+val selectedIndex = if (allServers.isEmpty()) -1 else selected.coerceIn(0, allServers.size - 1)
+val current = allServers.getOrNull(selectedIndex)
+
+LaunchedEffect(current?.link) {
+    prefs.edit()
+        .putString("active_name", current?.name ?: "")
+        .putString("active_host", current?.host ?: "")
+        .putInt("active_port", current?.port ?: 0)
+        .apply()
+}
+
+val gameState = remember { GameToolsState(prefs) }
+val gameScope = rememberCoroutineScope()
+
+LaunchedEffect(current?.link) {
+    gameState.history.clear()
+    gameState.backupDismissedFor = null
+    val target = current ?: return@LaunchedEffect
+    while (true) {
+        val ms = withContext(Dispatchers.IO) { pingServer(target) }
+        val now = System.currentTimeMillis()
+        gameState.history.add(GamePingSample(now, ms))
+        while (gameState.history.isNotEmpty() && gameState.history[0].timeMs < now - 30 * 60_000L) {
+            gameState.history.removeAt(0)
         }
+        delay(3000L)
     }
+}
 
-    LaunchedEffect(servers) { servers.forEach { measure(it) } }
-
-    val selectedIndex = if (allServers.isEmpty()) -1 else selected.coerceIn(0, allServers.size - 1)
-    val current = allServers.getOrNull(selectedIndex)
-
-    LaunchedEffect(current?.link) {
-        prefs.edit()
-            .putString("active_name", current?.name ?: "")
-            .putString("active_host", current?.host ?: "")
-            .putInt("active_port", current?.port ?: 0)
-            .apply()
-    }
-
-    val gameState = remember { GameToolsState(prefs) }
-    val gameScope = rememberCoroutineScope()
-
-    LaunchedEffect(current?.link) {
-        gameState.history.clear()
-        gameState.backupDismissedFor = null
-        val target = current ?: return@LaunchedEffect
-        while (true) {
-            val ms = withContext(Dispatchers.IO) { pingServer(target) }
-            val now = System.currentTimeMillis()
-            gameState.history.add(GamePingSample(now, ms))
-            while (gameState.history.isNotEmpty() && gameState.history[0].timeMs < now - 30 * 60_000L) {
-                gameState.history.removeAt(0)
-            }
-            delay(3000L)
-        }
-    }
-    val failStreak = gameState.history.takeLastWhile { it.ms < 0 }.size
+val failStreak = gameState.history.takeLastWhile { it.ms < 0 }.size
 val tunnelAlive = VpnState.status == VpnState.CONNECTED && VpnState.delayMs.toInt() >= 0
 val needBackup = gameState.suggestBackup && current != null && failStreak >= 5 && !tunnelAlive && gameState.backupDismissedFor != current.link
 
@@ -725,7 +725,6 @@ val onDelete: (Int) -> Unit = { index ->
         save()
     }
 }
-
 val onAdd: () -> Unit = {
     feedback(FeedbackType.TAP)
     var added = 0
@@ -798,6 +797,7 @@ gameState.backup?.let { b ->
         onDismiss = { gameState.backupDismissedFor = current?.link; gameState.backup = null }
     )
 }
+
 if (sessionExpired) {
     AlertDialog(
         onDismissRequest = { sessionExpired = false },
@@ -850,7 +850,6 @@ if (showVpnAnim) {
     )
     return
 }
-
 Scaffold(
     containerColor = BgDark,
     contentColor = Color.White,
@@ -1106,8 +1105,7 @@ private fun HomeTab(
                 Text("›", color = ShadowRedNeon, fontSize = 24.sp, fontWeight = FontWeight.Light)
             }
         }
-
-        Spacer(modifier = Modifier.height(30.dp))
+                Spacer(modifier = Modifier.height(30.dp))
 
         val infinite = rememberInfiniteTransition(label = "home_inf")
         val pulse by infinite.animateFloat(0.4f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
@@ -1137,7 +1135,7 @@ private fun HomeTab(
                 .border(1.dp, ShadowRedNeon.copy(alpha = 0.5f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (busy) {
                     CircularProgressIndicator(color = ShadowRedNeon, modifier = Modifier.size(56.dp), strokeWidth = 4.dp)
                 } else {
@@ -1742,5 +1740,553 @@ private fun SocialMediaRow(icon: String, title: String, buttonText: String, butt
         ) {
             Text(text = buttonText, color = buttonColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+@Composable
+private fun AuthDialog(
+    isRegister: Boolean,
+    onDismiss: () -> Unit,
+    onSuccess: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var phone by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var passConfirm by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        containerColor = ShadowCardBg,
+        titleContentColor = Color.White,
+        textContentColor = TextMuted,
+        title = { Text(if (isRegister) "Yeni Hesap Oluştur" else "Giriş Yap", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("🇹🇲 +993", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { if (it.length <= 8) phone = it.filter { char -> char.isDigit() } },
+                        placeholder = { Text("61234567") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        enabled = !isLoading
+                    )
+                }
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("Şifre") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isLoading
+                )
+                if (isRegister) {
+                    OutlinedTextField(
+                        value = passConfirm,
+                        onValueChange = { passConfirm = it },
+                        label = { Text("Şifreyi Onayla") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isLoading
+                    )
+                }
+                if (errorMsg.isNotEmpty()) {
+                    Text(errorMsg, color = Color(0xFFFF4658), fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    errorMsg = ""
+                    if (phone.length != 8) {
+                        errorMsg = "Numara +993 olmadan 8 haneli olmalıdır."
+                        return@TextButton
+                    }
+                    val prefix = phone.take(2)
+                    if (prefix !in listOf("61", "62", "63", "64", "65", "71")) {
+                        errorMsg = "Geçersiz numara! (61, 62, 63, 64, 65, 71 ile başlamalı)"
+                        return@TextButton
+                    }
+                    if (pass.length < 4) {
+                        errorMsg = "Şifre en az 4 karakter olmalıdır."
+                        return@TextButton
+                    }
+                    if (isRegister && pass != passConfirm) {
+                        errorMsg = "Şifreler uyuşmuyor!"
+                        return@TextButton
+                    }
+
+                    isLoading = true
+                    val deviceId = RedeemManager.getDeviceId(context)
+
+                    scope.launch {
+                        try {
+                            if (isRegister) {
+                                val exists = UserManager.checkUserExists(phone)
+                                if (exists) {
+                                    errorMsg = "Bu numara zaten kayıtlı. Lütfen Giriş Yapın."
+                                    isLoading = false
+                                } else {
+                                    val (success, msg) = UserManager.registerUser(phone, pass, deviceId)
+                                    if (success) {
+                                        onSuccess(phone)
+                                    } else {
+                                        errorMsg = msg
+                                        isLoading = false
+                                        Toast.makeText(context.applicationContext, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            } else {
+                                val (success, msg) = UserManager.loginUser(phone, pass, deviceId)
+                                if (success) {
+                                    onSuccess(phone)
+                                } else {
+                                    errorMsg = msg
+                                    isLoading = false
+                                    Toast.makeText(context.applicationContext, msg, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            errorMsg = "Bağlantı Hatası: ${e.message}"
+                            isLoading = false
+                            Toast.makeText(context.applicationContext, errorMsg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                enabled = !isLoading
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = ShadowRedNeon, strokeWidth = 2.dp)
+                } else {
+                    Text(if (isRegister) "Kayıt Ol" else "Giriş Yap", color = ShadowRedNeon, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isLoading) { Text("Vazgeç", color = TextMuted) }
+        }
+    )
+}
+
+@Composable
+internal fun SectionHeading(number: String, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 9.dp)) {
+        Text(number, color = ShadowRedNeon, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Spacer(Modifier.width(9.dp))
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
+}
+
+@Composable
+internal fun PreferenceSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(subtitle, color = TextMuted, fontSize = 11.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = ShadowRedNeon,
+                checkedBorderColor = ShadowRedDeep,
+                uncheckedThumbColor = TextMuted,
+                uncheckedTrackColor = Color(0xFF30364D),
+                uncheckedBorderColor = Color(0xFF333333)
+            )
+        )
+    }
+}
+
+@Composable
+internal fun StatusPill(text: String, color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ShadowCardBg.copy(alpha = 0.82f)).border(1.dp, Color(0xFF2A0000), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(9.dp))
+        Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+internal fun InfoPill(modifier: Modifier = Modifier, title: String, subtitle: String) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(ShadowCardBg).border(1.dp, Color(0xFF222222), RoundedCornerShape(12.dp)).padding(horizontal = 13.dp, vertical = 12.dp)) {
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(subtitle, color = TextMuted, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun NeonButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    secondary: Boolean = false,
+    leading: String? = null
+) {
+    AnimatedSurface(
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(12.dp),
+        brush = if (secondary) null else Brush.horizontalGradient(listOf(ShadowRedDeep, ShadowRedNeon, Color(0xFFFF5360))),
+        color = if (secondary) ShadowCardBg else ShadowRedNeon,
+        onClick = onClick,
+        contentAlignment = Alignment.Center
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 11.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (leading != null) {
+                Text(leading, color = if (secondary) ShadowRedNeon else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(9.dp))
+            }
+            Text(text, color = if (secondary) ShadowRedNeon else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 1.sp)
+        }
+    }
+}
+
+@Composable
+internal fun AnimatedSurface(
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp),
+    color: Color = ShadowCardBg,
+    brush: Brush? = null,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f)
+    )
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+    } else Modifier
+    
+    val borderModifier = if (brush == null && color == ShadowCardBg) Modifier.border(1.dp, Color(0xFF2A0000), shape) else Modifier
+
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .then(if (brush != null) Modifier.background(brush, shape) else Modifier.background(color, shape))
+            .then(borderModifier)
+            .then(clickModifier),
+        contentAlignment = contentAlignment,
+        content = content
+    )
+}
+
+@Composable
+private fun NavGlyph(kind: String, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.1.dp.toPx()
+        val style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (kind) {
+            "home" -> {
+                val path = Path().apply {
+                    moveTo(w * 0.12f, h * 0.47f)
+                    lineTo(w * 0.5f, h * 0.12f)
+                    lineTo(w * 0.88f, h * 0.47f)
+                    moveTo(w * 0.22f, h * 0.42f)
+                    lineTo(w * 0.22f, h * 0.88f)
+                    lineTo(w * 0.78f, h * 0.88f)
+                    lineTo(w * 0.78f, h * 0.42f)
+                    moveTo(w * 0.43f, h * 0.88f)
+                    lineTo(w * 0.43f, h * 0.62f)
+                    lineTo(w * 0.57f, h * 0.62f)
+                    lineTo(w * 0.57f, h * 0.88f)
+                }
+                drawPath(path, color, style = style)
+            }
+            "game" -> {
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(w * 0.08f, h * 0.30f),
+                    size = Size(w * 0.84f, h * 0.44f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.2f, w * 0.2f),
+                    style = style
+                )
+                drawLine(color, Offset(w * 0.24f, h * 0.52f), Offset(w * 0.42f, h * 0.52f), stroke, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.33f, h * 0.43f), Offset(w * 0.33f, h * 0.61f), stroke, cap = StrokeCap.Round)
+                drawCircle(color, radius = w * 0.045f, center = Offset(w * 0.66f, h * 0.47f))
+                drawCircle(color, radius = w * 0.045f, center = Offset(w * 0.76f, h * 0.57f))
+            }
+            else -> {
+                drawCircle(color, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.29f), style = style)
+                drawArc(color, 180f, 180f, false, Offset(w * 0.19f, h * 0.48f), Size(w * 0.62f, h * 0.48f), style = style)
+            }
+        }
+    }
+}
+
+@Composable
+fun SufferShadowTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = ShadowRedNeon,
+            secondary = ShadowRedNeon,
+            background = ShadowBgDark,
+            surface = ShadowCardBg,
+            onPrimary = Color.White,
+            onBackground = Color.White,
+            onSurface = Color.White
+        ),
+        content = content
+    )
+}
+
+object GamePrefs {
+    const val BLOCK_BACKGROUND = "gm_block_bg"
+    const val PRIORITIZE_GAME = "gm_priority"
+    const val SUGGEST_BACKUP = "gm_backup"
+    const val AUTO_FAILOVER = "gm_auto_failover"
+    const val AB_TARGET = "gm_ab_target"
+}
+
+private data class GamePingSample(val timeMs: Long, val ms: Int)
+private data class GameProbe(val avg: Int, val min: Int, val jitter: Int, val lossPct: Int)
+private data class GameRanked(val server: Server, val result: GameProbe, val load: Int?)
+
+private class GameToolsState(private val prefs: android.content.SharedPreferences) {
+    val history = mutableStateListOf<GamePingSample>()
+    var blockBackground by mutableStateOf(prefs.getBoolean(GamePrefs.BLOCK_BACKGROUND, false))
+    var prioritizeGame by mutableStateOf(prefs.getBoolean(GamePrefs.PRIORITIZE_GAME, false))
+    var suggestBackup by mutableStateOf(prefs.getBoolean(GamePrefs.SUGGEST_BACKUP, true))
+    var autoFailover by mutableStateOf(prefs.getBoolean(GamePrefs.AUTO_FAILOVER, false))
+    var abTarget by mutableStateOf(prefs.getString(GamePrefs.AB_TARGET, "") ?: "")
+    var abBefore by mutableStateOf<GameProbe?>(null)
+    var abAfter by mutableStateOf<GameProbe?>(null)
+    var abRunning by mutableStateOf(false)
+    var abError by mutableStateOf("")
+    var rankRunning by mutableStateOf(false)
+    var ranking by mutableStateOf<List<GameRanked>>(emptyList())
+    var backup by mutableStateOf<GameRanked?>(null)
+    var backupDismissedFor by mutableStateOf<String?>(null)
+
+    fun setFlag(key: String, value: Boolean) {
+        when (key) {
+            GamePrefs.BLOCK_BACKGROUND -> blockBackground = value
+            GamePrefs.PRIORITIZE_GAME -> prioritizeGame = value
+            GamePrefs.SUGGEST_BACKUP -> suggestBackup = value
+            GamePrefs.AUTO_FAILOVER -> autoFailover = value
+        }
+        prefs.edit().putBoolean(key, value).apply()
+    }
+}
+
+private fun parseGameTarget(raw: String): Pair<String, Int>? = null
+private fun probeServer(s: Server, count: Int = 5): GameProbe = GameProbe(0,0,0,0)
+private fun probeSamples(count: Int, sample: () -> Int): GameProbe = GameProbe(0,0,0,0)
+private fun serverLoad(s: Server): Int? = null
+private fun httpFirstByteMs(host: String, port: Int, viaTunnel: Boolean): Int = -1
+private fun isStableServer(r: GameProbe): Boolean = false
+private fun gameScore(r: GameProbe, load: Int?): Double = 0.0
+private suspend fun rankServers(list: List<Server>): List<GameRanked> = emptyList()
+
+@Composable
+private fun GameBackupDialog(
+    lang: String,
+    ranked: GameRanked,
+    failedName: String,
+    auto: Boolean,
+    onSwitch: () -> Unit,
+    onDismiss: () -> Unit
+) {}
+
+@Composable
+internal fun GameCard(content: @Composable ColumnScope.() -> Unit) {
+    AnimatedSurface(Modifier.fillMaxWidth(), color = ShadowCardBg, shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+@Composable
+private fun GameToolsTab(
+    lang: String,
+    state: GameToolsState,
+    current: Server?,
+    allServers: List<Server>,
+    scope: CoroutineScope,
+    onUseServer: (Server) -> Unit,
+    input: String,
+    message: String,
+    soundEnabled: Boolean,
+    vibrationEnabled: Boolean,
+    onInput: (String) -> Unit,
+    onPaste: () -> Unit,
+    onAdd: () -> Unit,
+    onLang: (String) -> Unit,
+    onSound: (Boolean) -> Unit,
+    onVibration: (Boolean) -> Unit,
+    onClearMeasurements: () -> Unit,
+    prefs: android.content.SharedPreferences,
+    feedback: (FeedbackType) -> Unit,
+    onOpenVip: () -> Unit,
+    vipDaysLeft: Int
+) {
+    val tm = lang == "tm"
+    var showBoosterScreen by remember { mutableStateOf(false) }
+
+    if (showBoosterScreen) {
+        GameBoosterScreen(
+            lang = lang,
+            prefs = prefs,
+            feedback = feedback,
+            onClose = { showBoosterScreen = false }
+        )
+        return
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(ShadowBgDark)
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text(
+                    text = if (tm) "OÝUN MERKEZI" else "OYUN MERKEZİ",
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp
+                )
+                Text(
+                    text = if (tm) "Premium aýratynlyklar we kod ulanmak" else "Premium özellikler ve kod kullanımı",
+                    color = ShadowRedNeon,
+                    fontSize = 13.sp,
+                    letterSpacing = 1.sp
+                )
+            }
+            
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (lang == "tr") ShadowRedNeon else ShadowCardBg)
+                        .border(1.dp, if (lang == "tr") Color.White.copy(alpha=0.5f) else Color(0xFF333333), RoundedCornerShape(8.dp))
+                        .clickable { onLang("tr") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("TR", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (lang == "tm") ShadowRedNeon else ShadowCardBg)
+                        .border(1.dp, if (lang == "tm") Color.White.copy(alpha=0.5f) else Color(0xFF333333), RoundedCornerShape(8.dp))
+                        .clickable { onLang("tm") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("TM", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        
+        Spacer(Modifier.height(24.dp))
+
+        Spacer(Modifier.height(16.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.horizontalGradient(listOf(ShadowRedDeep, ShadowRedNeon)))
+                .clickable { feedback(FeedbackType.TAP); showBoosterScreen = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (tm) "GAME BOOSTER PANELINI AÇ" else "GAME BOOSTER PANELİNİ AÇ",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(ShadowCardBg)
+                .border(1.dp, Color(0xFF2A0000), RoundedCornerShape(16.dp))
+                .clickable { feedback(FeedbackType.TAP); onOpenVip() }
+                .padding(20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("🎟️", fontSize = 32.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (tm) "Premium açmak üçin Redeem koduny giriziň" else "Premium açmak için Redeem kodunu girin",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ShadowCardBg2)
+                        .border(1.dp, ShadowRedNeon, RoundedCornerShape(10.dp))
+                        .clickable { feedback(FeedbackType.TAP); onOpenVip() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (tm) "KODY ULAN" else "KODU KULLAN", color = ShadowRedNeon, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Box(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(ShadowCardBg).border(1.dp, Color(0xFF333333), RoundedCornerShape(12.dp)).padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (tm) "Diňe PUBG üçin VPN" else "Sadece PUBG İçin VPN", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(if (tm) "Açyksa, diňe PUBG VPN ulanýar." else "Açıksa, sadece PUBG VPN kullanır.", color = TextMuted, fontSize = 11.sp)
+                }
+                Switch(
+                    checked = prefs.getBoolean("vpn_pubg_only", false),
+                    onCheckedChange = { isChecked ->
+                        feedback(FeedbackType.TAP)
+                        prefs.edit().putBoolean("vpn_pubg_only", isChecked).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = ShadowRedNeon,
+                        uncheckedThumbColor = TextMuted,
+                        uncheckedTrackColor = Color(0xFF30364D)
+                    )
+                )
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(20.dp))
     }
 }
